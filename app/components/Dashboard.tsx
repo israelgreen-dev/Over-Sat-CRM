@@ -827,6 +827,17 @@ export default function Dashboard() {
     }))
   }, [profile, managers, headOfSales, managerTerritories, managerColors])
 
+  // Activities budget shown on the Dashboard tab — per selected year, or all
+  // years' rows merged per person when "All Years" is selected.
+  const dashboardActivityRows = useMemo(() => {
+    if (selectedYear !== ALL_YEARS) return activitiesByYear[selectedYear] ?? {}
+    const merged: Record<string, ActivityRow[]> = {}
+    for (const byPerson of Object.values(activitiesByYear))
+      for (const [person, rows] of Object.entries(byPerson))
+        merged[person] = [...(merged[person] ?? []), ...rows]
+    return merged
+  }, [activitiesByYear, selectedYear])
+
   // Every account in the CRM (any owner) — powers the duplicate warning on
   // lead creation, independent of what the current persona can see.
   const existingAccounts = useMemo(
@@ -1365,6 +1376,18 @@ export default function Dashboard() {
                 availableYears={availableYears}
                 onYearChange={setSelectedYear}
                 probabilityDefaults={probabilityDefaults}
+                /* Activities budget: partners don't see it; an admin viewing a
+                   manager persona sees only that manager's budget. */
+                activityPersons={
+                  isPartner
+                    ? undefined
+                    : isAdmin && !isHoS
+                      ? activityPersons.filter(
+                          (p) => p.name.toLowerCase() === viewAs.toLowerCase(),
+                        )
+                      : activityPersons
+                }
+                activityRowsByPerson={isPartner ? undefined : dashboardActivityRows}
               />
             </div>
           )}

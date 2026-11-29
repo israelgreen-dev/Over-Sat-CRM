@@ -23,6 +23,7 @@ import {
   lineTotal,
 } from '@/lib/opportunity'
 import { type Lead } from './LeadsTab'
+import { type ActivityRow, sumRows, rowTotal } from './ActivitiesTab'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function fmtShort(n: number) {
@@ -127,6 +128,8 @@ export default function AnalyticsTab({
   availableYears = [],
   onYearChange,
   probabilityDefaults,
+  activityPersons,
+  activityRowsByPerson,
 }: {
   /** Company "Plan": the manual yearly target when set; falls back to the
    *  sum of manager targets when absent. */
@@ -141,6 +144,9 @@ export default function AnalyticsTab({
   availableYears?: string[]
   onYearChange?: (year: string) => void
   probabilityDefaults?: Record<string, number>
+  /** Planned activities budget — omitted for personas that shouldn't see it. */
+  activityPersons?: { name: string; role: string; color: string }[]
+  activityRowsByPerson?: Record<string, ActivityRow[]>
 }) {
   const [selectedQuarter, setSelectedQuarter] = useState<string>('')
 
@@ -159,6 +165,42 @@ export default function AnalyticsTab({
       cancelled = true
     }
   }, [leads])
+
+  // ── Activities & Expenses budget (from the Activities tab) ─────────────────
+  const activityBudget = useMemo(() => {
+    if (!activityPersons || !activityRowsByPerson) return null
+    const rows = activityPersons
+      .map((p) => {
+        const rs = activityRowsByPerson[p.name] ?? []
+        const sums = sumRows(rs)
+        const exhibitions = rs
+          .filter((r) => r.category === 'exhibition')
+          .reduce((s, r) => s + rowTotal(r), 0)
+        return {
+          ...p,
+          ...sums,
+          exhibitions,
+          tours: sums.total - exhibitions,
+          count: rs.filter((r) => r.name.trim() || rowTotal(r) > 0).length,
+        }
+      })
+      .filter((r) => r.total > 0)
+    const totals = rows.reduce(
+      (t, r) => ({
+        q1: t.q1 + r.q1,
+        q2: t.q2 + r.q2,
+        q3: t.q3 + r.q3,
+        q4: t.q4 + r.q4,
+        total: t.total + r.total,
+        exhibitions: t.exhibitions + r.exhibitions,
+        tours: t.tours + r.tours,
+        count: t.count + r.count,
+      }),
+      { q1: 0, q2: 0, q3: 0, q4: 0, total: 0, exhibitions: 0, tours: 0, count: 0 },
+    )
+    const max = Math.max(...rows.map((r) => r.total), 1)
+    return { rows: rows.sort((a, b) => b.total - a.total), totals, max }
+  }, [activityPersons, activityRowsByPerson])
 
   const leadReport = useMemo(() => {
     const todayISO = inDaysISO(0)
@@ -1019,6 +1061,83 @@ export default function AnalyticsTab({
                 </tr>
               </tbody>
             </table>
+          </div>
+        </Section>
+      )}
+
+      {/* ── Activities & Expenses budget (mirrors the Activities tab) ───────── */}
+      {activityBudget && activityBudget.totals.total > 0 && (
+        <Section
+          title="Activities & Expenses Budget"
+          subtitle={`Planned team activity spend — exhibitions, congresses, tours & meetings · ${selectedYear}`}
+        >
+          {/* Quarterly totals */}
+          <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {(['q1', 'q2', 'q3', 'q4'] as const).map((q) => (
+              <div key={q} className="rounded-xl bg-gray-50 px-3 py-2.5 text-center">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  {q.toUpperCase()}
+                </p>
+                <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-900">
+                  {fmtFull(activityBudget.totals[q])}
+                </p>
+              </div>
+            ))}
+            <div className="rounded-xl bg-teal-50 px-3 py-2.5 text-center">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-600">
+                Total Budget
+              </p>
+              <p className="mt-0.5 text-sm font-bold tabular-nums text-teal-700">
+                {fmtFull(activityBudget.totals.total)}
+              </p>
+            </div>
+          </div>
+          {/* Per-person budget bars, split by category */}
+          <div className="space-y-2.5">
+            {activityBudget.rows.map((r) => (
+              <div key={r.name} className="flex items-center gap-3">
+                <div className="w-36 shrink-0 text-right">
+                  <span className="inline-flex max-w-full items-center gap-1.5 text-xs font-semibold text-gray-700">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: r.color }}
+                    />
+                    <span className="truncate">{r.name}</span>
+                  </span>
+                </div>
+                <div className="flex-1">
+                  <div className="flex h-3 w-full overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className="h-full bg-indigo-500 transition-all"
+                      style={{ width: `${(r.exhibitions / activityBudget.max) * 100}%` }}
+                      title={`Exhibitions & Congresses — ${fmtFull(r.exhibitions)}`}
+                    />
+                    <div
+                      className="h-full bg-cyan-500 transition-all"
+                      style={{ width: `${(r.tours / activityBudget.max) * 100}%` }}
+                      title={`Customer Tours & Meetings — ${fmtFull(r.tours)}`}
+                    />
+                  </div>
+                </div>
+                <div className="w-40 shrink-0 text-right text-xs tabular-nums">
+                  <span className="font-bold text-gray-900">{fmtShort(r.total)}</span>
+                  <span className="ml-1 text-gray-400">
+                    · {r.count} activit{r.count !== 1 ? 'ies' : 'y'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-gray-400">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-sm bg-indigo-500" />
+              Exhibitions &amp; Congresses — {fmtFull(activityBudget.totals.exhibitions)}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-sm bg-cyan-500" />
+              Customer Tours &amp; Meetings — {fmtFull(activityBudget.totals.tours)}
+            </span>
+            <span className="ml-auto">Maintained in the Activities tab</span>
           </div>
         </Section>
       )}

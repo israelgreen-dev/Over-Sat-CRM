@@ -55,9 +55,9 @@ export function newActivityRow(category: 'exhibition' | 'tour'): ActivityRow {
   }
 }
 
-const rowTotal = (r: ActivityRow) => r.q1 + r.q2 + r.q3 + r.q4
+export const rowTotal = (r: ActivityRow) => r.q1 + r.q2 + r.q3 + r.q4
 
-function sumRows(rows: ActivityRow[]) {
+export function sumRows(rows: ActivityRow[]) {
   const out = { q1: 0, q2: 0, q3: 0, q4: 0, total: 0 }
   for (const r of rows) {
     for (const q of QS) out[q] += r[q] || 0
