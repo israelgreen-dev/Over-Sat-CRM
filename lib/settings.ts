@@ -36,6 +36,8 @@ export type CRMSettings = {
   targetsByYear: Record<string, Record<string, number>>
   /** Manual company-wide yearly target; 0/absent = derive from managers. */
   overallTargetsByYear: Record<string, number>
+  /** Planned activities & expenses per year, per person. */
+  activitiesByYear: Record<string, Record<string, unknown[]>>
   quarterlyTargetsByYear: Record<string, Record<string, QuarterlyData>>
   productTargetRowsByYear: Record<string, Record<string, ProductTargetRow[]>>
   probabilityDefaults: Record<string, number>
@@ -53,6 +55,7 @@ const LS = {
   partners: 'oversat_crm_partners',
   targetsByYear: 'oversat_crm_targets_by_year',
   overallTargetsByYear: 'oversat_crm_overall_targets_by_year',
+  activitiesByYear: 'oversat_crm_activities_by_year',
   quarterlyTargetsByYear: 'oversat_crm_quarterly_targets_by_year',
   productTargetRowsByYear: 'oversat_crm_product_target_rows_by_year',
   probabilityDefaults: 'oversat_crm_probability_defaults',
@@ -79,6 +82,8 @@ function readLS(): Partial<CRMSettings> {
     if (tby) out.targetsByYear = JSON.parse(tby)
     const oty = localStorage.getItem(LS.overallTargetsByYear)
     if (oty) out.overallTargetsByYear = JSON.parse(oty)
+    const aby = localStorage.getItem(LS.activitiesByYear)
+    if (aby) out.activitiesByYear = JSON.parse(aby)
     const qty = localStorage.getItem(LS.quarterlyTargetsByYear)
     if (qty) out.quarterlyTargetsByYear = JSON.parse(qty)
     const ptr = localStorage.getItem(LS.productTargetRowsByYear)
@@ -107,6 +112,8 @@ function writeLS(s: Partial<CRMSettings>): void {
       localStorage.setItem(LS.targetsByYear, JSON.stringify(s.targetsByYear))
     if (s.overallTargetsByYear !== undefined)
       localStorage.setItem(LS.overallTargetsByYear, JSON.stringify(s.overallTargetsByYear))
+    if (s.activitiesByYear !== undefined)
+      localStorage.setItem(LS.activitiesByYear, JSON.stringify(s.activitiesByYear))
     if (s.quarterlyTargetsByYear !== undefined)
       localStorage.setItem(LS.quarterlyTargetsByYear, JSON.stringify(s.quarterlyTargetsByYear))
     if (s.productTargetRowsByYear !== undefined)
@@ -148,6 +155,7 @@ export async function loadSettings(): Promise<Partial<CRMSettings>> {
       partners: data.partners ?? ls.partners,
       targetsByYear: data.targets_by_year ?? ls.targetsByYear,
       overallTargetsByYear: data.overall_targets_by_year ?? ls.overallTargetsByYear,
+      activitiesByYear: data.activities_by_year ?? ls.activitiesByYear,
       quarterlyTargetsByYear: data.quarterly_targets_by_year ?? ls.quarterlyTargetsByYear,
       productTargetRowsByYear: data.product_target_rows_by_year ?? ls.productTargetRowsByYear,
       probabilityDefaults: data.probability_defaults ?? ls.probabilityDefaults,
@@ -180,6 +188,7 @@ export async function saveSettings(s: Partial<CRMSettings>): Promise<void> {
     if (s.targetsByYear !== undefined) row.targets_by_year = s.targetsByYear
     if (s.overallTargetsByYear !== undefined)
       row.overall_targets_by_year = s.overallTargetsByYear
+    if (s.activitiesByYear !== undefined) row.activities_by_year = s.activitiesByYear
     if (s.quarterlyTargetsByYear !== undefined)
       row.quarterly_targets_by_year = s.quarterlyTargetsByYear
     if (s.productTargetRowsByYear !== undefined)
@@ -215,6 +224,10 @@ export async function saveSettings(s: Partial<CRMSettings>): Promise<void> {
       }
       if (error.message?.includes('overall_targets_by_year')) {
         delete payload.overall_targets_by_year
+        continue
+      }
+      if (error.message?.includes('activities_by_year')) {
+        delete payload.activities_by_year
         continue
       }
       break

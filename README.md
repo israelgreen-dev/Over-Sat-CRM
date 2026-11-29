@@ -144,6 +144,7 @@ Run in order in the Supabase SQL editor. All are idempotent (safe to re-run).
 | 018 | Lead notes (timestamped, like opportunities) + description data migration |
 | 019 | Partner role: view-only enforced on notes / lead notes / contacts |
 | 020 | Manual company-wide yearly target column |
+| 021 | Sales team activities & expenses budget column |
 
 ## Deploying
 

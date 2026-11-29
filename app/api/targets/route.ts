@@ -14,6 +14,7 @@ import { requireUser } from '@/lib/api-auth'
 import { rateLimit, callerIp } from '@/lib/rate-limit'
 import { serviceClient } from '@/lib/recipients'
 import type { ProductTargetRow, QuarterlyData } from '@/app/components/TargetsTab'
+import type { ActivityRow } from '@/app/components/ActivitiesTab'
 
 const MAX_ROWS_PER_YEAR = 200
 
@@ -37,6 +38,24 @@ function sanitizeRows(raw: unknown): ProductTargetRow[] | null {
         | 'Q2'
         | 'Q3'
         | 'Q4',
+    }
+  })
+}
+
+function sanitizeActivities(raw: unknown): ActivityRow[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_ROWS_PER_YEAR) return null
+  const num = (v: unknown) => Math.max(0, Number(v) || 0)
+  return raw.map((r) => {
+    const o = (r ?? {}) as Record<string, unknown>
+    return {
+      id: String(o.id ?? Math.random().toString(36).slice(2)).slice(0, 40),
+      category: o.category === 'tour' ? ('tour' as const) : ('exhibition' as const),
+      name: String(o.name ?? '').slice(0, 200),
+      location: String(o.location ?? '').slice(0, 200),
+      q1: num(o.q1),
+      q2: num(o.q2),
+      q3: num(o.q3),
+      q4: num(o.q4),
     }
   })
 }
@@ -90,7 +109,9 @@ export async function PATCH(req: NextRequest) {
 
   const { data: settings, error: readErr } = await sb
     .from('crm_settings')
-    .select('product_target_rows_by_year, quarterly_targets_by_year, targets_by_year')
+    .select(
+      'product_target_rows_by_year, quarterly_targets_by_year, targets_by_year, activities_by_year',
+    )
     .eq('id', 1)
     .single()
   if (readErr) return NextResponse.json({ error: readErr.message }, { status: 500 })
@@ -106,6 +127,10 @@ export async function PATCH(req: NextRequest) {
   const targetsByYear = (settings?.targets_by_year ?? {}) as Record<
     string,
     Record<string, number>
+  >
+  const activitiesByYear = (settings?.activities_by_year ?? {}) as Record<
+    string,
+    Record<string, ActivityRow[]>
   >
 
   for (const [year, slice] of yearEntries) {
@@ -127,6 +152,12 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: `Invalid quarters for ${year}` }, { status: 400 })
       quartersByYear[year] = { ...(quartersByYear[year] ?? {}), [managerName]: q }
     }
+    if ('activities' in s) {
+      const acts = sanitizeActivities(s.activities)
+      if (acts === null)
+        return NextResponse.json({ error: `Invalid activities for ${year}` }, { status: 400 })
+      activitiesByYear[year] = { ...(activitiesByYear[year] ?? {}), [managerName]: acts }
+    }
   }
 
   const { error: writeErr } = await sb
@@ -135,6 +166,7 @@ export async function PATCH(req: NextRequest) {
       product_target_rows_by_year: rowsByYear,
       quarterly_targets_by_year: quartersByYear,
       targets_by_year: targetsByYear,
+      activities_by_year: activitiesByYear,
     })
     .eq('id', 1)
   if (writeErr) return NextResponse.json({ error: writeErr.message }, { status: 500 })

@@ -7,6 +7,7 @@ import { fetchAllRows } from '@/lib/fetch-all'
 import { toUSD } from '@/lib/currency'
 import { type Opportunity, DEFAULT_PROBABILITY } from '@/lib/opportunity'
 import FollowUpsCard from './FollowUpsCard'
+import ActivitiesTab, { type ActivityRow } from './ActivitiesTab'
 
 // Legacy fallback for stored manager targets (superseded by product target
 // rows — see weightedFromRows). Kept empty; real targets come from settings.
@@ -68,6 +69,7 @@ type Tab =
   | 'Opportunities'
   | 'Projection'
   | 'Targets'
+  | 'Activities'
   | 'Settings'
 
 // Per-area accent: the active pill takes the section's color; inactive tabs
@@ -80,6 +82,7 @@ const TAB_STYLE: Record<Tab, { active: string; dot: string }> = {
   Opportunities: { active: 'bg-orange-500 text-white shadow-sm', dot: 'bg-orange-400' },
   Projection: { active: 'bg-violet-600 text-white shadow-sm', dot: 'bg-violet-400' },
   Targets: { active: 'bg-amber-500 text-white shadow-sm', dot: 'bg-amber-400' },
+  Activities: { active: 'bg-teal-600 text-white shadow-sm', dot: 'bg-teal-400' },
   Settings: { active: 'bg-gray-600 text-white shadow-sm', dot: 'bg-gray-400' },
 }
 
@@ -369,6 +372,11 @@ export default function Dashboard() {
   // ── Manual company-wide yearly target (0 = derive from managers) ─────────
   const [overallTargetsByYear, setOverallTargetsByYear] = useState<Record<string, number>>({})
 
+  // ── Planned activities & expenses per year, per person ───────────────────
+  const [activitiesByYear, setActivitiesByYear] = useState<
+    Record<string, Record<string, ActivityRow[]>>
+  >({})
+
   // ── Per-year quarterly targets ────────────────────────────────────────────
   const [quarterlyTargetsByYear, setQuarterlyTargetsByYear] = useState<
     Record<string, Record<string, QuarterlyData>>
@@ -429,6 +437,8 @@ export default function Dashboard() {
         } catch {}
       }
       if (s.overallTargetsByYear) setOverallTargetsByYear(s.overallTargetsByYear)
+      if (s.activitiesByYear)
+        setActivitiesByYear(s.activitiesByYear as Record<string, Record<string, ActivityRow[]>>)
       if (s.quarterlyTargetsByYear) setQuarterlyTargetsByYear(s.quarterlyTargetsByYear)
       if (s.productTargetRowsByYear) setProductTargetRowsByYear(s.productTargetRowsByYear)
       if (s.probabilityDefaults)
@@ -457,6 +467,7 @@ export default function Dashboard() {
         partners,
         targetsByYear,
         overallTargetsByYear,
+        activitiesByYear,
         quarterlyTargetsByYear,
         productTargetRowsByYear,
         probabilityDefaults,
@@ -475,6 +486,7 @@ export default function Dashboard() {
     partners,
     targetsByYear,
     overallTargetsByYear,
+    activitiesByYear,
     quarterlyTargetsByYear,
     productTargetRowsByYear,
     probabilityDefaults,
@@ -490,13 +502,16 @@ export default function Dashboard() {
     const t = setTimeout(async () => {
       const years: Record<
         string,
-        { rows?: ProductTargetRow[]; quarters?: QuarterlyData }
+        { rows?: ProductTargetRow[]; quarters?: QuarterlyData; activities?: ActivityRow[] }
       > = {}
       for (const [year, byMgr] of Object.entries(productTargetRowsByYear)) {
         if (byMgr[name]) years[year] = { rows: byMgr[name] }
       }
       for (const [year, byMgr] of Object.entries(quarterlyTargetsByYear)) {
         if (byMgr[name]) years[year] = { ...(years[year] ?? {}), quarters: byMgr[name] }
+      }
+      for (const [year, byPerson] of Object.entries(activitiesByYear)) {
+        if (byPerson[name]) years[year] = { ...(years[year] ?? {}), activities: byPerson[name] }
       }
       if (Object.keys(years).length === 0) return
       try {
@@ -519,7 +534,7 @@ export default function Dashboard() {
       }
     }, 800)
     return () => clearTimeout(t)
-  }, [settingsLoaded, profile, productTargetRowsByYear, quarterlyTargetsByYear])
+  }, [settingsLoaded, profile, productTargetRowsByYear, quarterlyTargetsByYear, activitiesByYear])
 
   const overallTarget = useMemo(
     () => Object.values(managerTargets).reduce((s, v) => s + v, 0),
@@ -680,10 +695,11 @@ export default function Dashboard() {
             'Opportunities',
             'Projection',
             'Targets',
+            'Activities',
             'Settings',
           ]
         : isAdmin && !isHoS
-          ? ['Dashboard', 'Leads', 'Opportunities', 'Projection', 'Targets']
+          ? ['Dashboard', 'Leads', 'Opportunities', 'Projection', 'Targets', 'Activities']
           : isHoS
             ? [
                 'Dashboard',
@@ -692,11 +708,12 @@ export default function Dashboard() {
                 'Opportunities',
                 'Projection',
                 'Targets',
+                'Activities',
                 'Settings',
               ]
             : isPartner
               ? ['Dashboard', 'Sales Managers', 'Leads', 'Opportunities', 'Projection']
-              : ['Dashboard', 'Leads', 'Opportunities', 'Targets', 'Projection'],
+              : ['Dashboard', 'Leads', 'Opportunities', 'Targets', 'Activities', 'Projection'],
     [isAdmin, isHoS, isPartner],
   )
   const safeTab: Tab = tabs.includes(activeTab) ? activeTab : 'Dashboard'
@@ -788,6 +805,27 @@ export default function Dashboard() {
           ),
     [teamNames, yearFilteredOpps],
   )
+
+  // People with an activities budget card: the head of sales plus every
+  // manager (deduped — dual-role users appear once). Managers see only
+  // themselves.
+  const activityPersons = useMemo(() => {
+    const list =
+      profile?.role === 'manager'
+        ? [profile.name]
+        : [
+            ...(headOfSales && !managers.includes(headOfSales) ? [headOfSales] : []),
+            ...managers,
+          ]
+    return list.map((n) => ({
+      name: n,
+      role:
+        n === headOfSales
+          ? 'Head of Sales'
+          : (managerTerritories[n] ?? '').trim() || 'Sales Manager',
+      color: managerColors[n] ?? '#94a3b8',
+    }))
+  }, [profile, managers, headOfSales, managerTerritories, managerColors])
 
   // Every account in the CRM (any owner) — powers the duplicate warning on
   // lead creation, independent of what the current persona can see.
@@ -1465,6 +1503,28 @@ export default function Dashboard() {
                 /* Admins, HoS and managers all edit what they can see; the
                    persona switcher scopes WHICH cards show, not editability. */
                 readOnly={false}
+              />
+            ))}
+
+          {safeTab === 'Activities' &&
+            (isHoS || isAdmin || profile?.role === 'manager') &&
+            (selectedYear === ALL_YEARS ? (
+              <div className="rounded-2xl border border-gray-100 bg-white px-5 py-12 text-center text-sm text-gray-400 shadow-sm">
+                Activities are planned per year. Select a specific year from the header to view
+                or edit the activities budget.
+              </div>
+            ) : (
+              <ActivitiesTab
+                year={selectedYear}
+                persons={activityPersons}
+                rowsByPerson={activitiesByYear[selectedYear] ?? {}}
+                onRowsChange={(person, rows) =>
+                  setActivitiesByYear((prev) => ({
+                    ...prev,
+                    [selectedYear]: { ...(prev[selectedYear] ?? {}), [person]: rows },
+                  }))
+                }
+                showSummary={isHoS || isAdmin}
               />
             ))}
 
