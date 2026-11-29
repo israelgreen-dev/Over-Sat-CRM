@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { NumericInput } from './OpportunitiesTable'
 
 /**
@@ -89,6 +90,13 @@ export default function ActivitiesTab({
   const rowsOf = (name: string) => rowsByPerson[name] ?? []
 
   const companyTotal = persons.reduce((s, p) => s + sumRows(rowsOf(p.name)).total, 0)
+
+  // Quick filter for the per-person cards (the summary stays company-wide).
+  const [filterPerson, setFilterPerson] = useState('')
+  const shownPersons =
+    filterPerson && persons.some((p) => p.name === filterPerson)
+      ? persons.filter((p) => p.name === filterPerson)
+      : persons
 
   function updateRow(person: string, id: string, patch: Partial<ActivityRow>) {
     onRowsChange(
@@ -236,8 +244,44 @@ export default function ActivitiesTab({
         </div>
       )}
 
+      {/* ── Person quick filter (scopes the cards below) ────────────────────── */}
+      {persons.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            Quick filter:
+          </span>
+          <button
+            onClick={() => setFilterPerson('')}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+              filterPerson === ''
+                ? 'bg-gray-800 text-white'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
+          >
+            All
+          </button>
+          {persons.map((p) => {
+            const active = filterPerson === p.name
+            return (
+              <button
+                key={p.name}
+                onClick={() => setFilterPerson(active ? '' : p.name)}
+                style={{
+                  backgroundColor: active ? p.color : `${p.color}22`,
+                  color: active ? '#fff' : p.color,
+                  borderColor: p.color,
+                }}
+                className="rounded-full border px-3 py-1 text-xs font-semibold transition-all hover:opacity-90"
+              >
+                {p.name}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {/* ── Per-person cards ────────────────────────────────────────────────── */}
-      {persons.map((p) => {
+      {shownPersons.map((p) => {
         const rows = rowsOf(p.name)
         const personTotal = sumRows(rows)
         return (

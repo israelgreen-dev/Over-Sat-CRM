@@ -111,6 +111,10 @@ export default function TargetsTab({
 }) {
   const [copyTo, setCopyTo] = useState('')
   const [showReport, setShowReport] = useState(false)
+  // Quick filter for the per-manager cards (summaries stay company-wide).
+  const [filterManager, setFilterManager] = useState('')
+  const shownManagers =
+    filterManager && managers.includes(filterManager) ? [filterManager] : managers
 
   const otherYears = availableYears.filter((y) => y !== selectedYear)
 
@@ -672,6 +676,43 @@ export default function TargetsTab({
         />
       )}
 
+      {/* ── Manager quick filter (scopes the cards below) ─────────────────────── */}
+      {managers.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            Quick filter:
+          </span>
+          <button
+            onClick={() => setFilterManager('')}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+              filterManager === ''
+                ? 'bg-gray-800 text-white'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}
+          >
+            All
+          </button>
+          {managers.map((name) => {
+            const color = managerColors[name] ?? '#94a3b8'
+            const active = filterManager === name
+            return (
+              <button
+                key={name}
+                onClick={() => setFilterManager(active ? '' : name)}
+                style={{
+                  backgroundColor: active ? color : `${color}22`,
+                  color: active ? '#fff' : color,
+                  borderColor: color,
+                }}
+                className="rounded-full border px-3 py-1 text-xs font-semibold transition-all hover:opacity-90"
+              >
+                {name}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
       {/* ── Per-manager cards ─────────────────────────────────────────────────── */}
       {managers.length === 0 && (
         <div className="rounded-2xl border border-gray-100 bg-white px-5 py-12 text-center text-sm text-gray-400 shadow-sm">
@@ -679,7 +720,7 @@ export default function TargetsTab({
         </div>
       )}
 
-      {managers.map((name) => {
+      {shownManagers.map((name) => {
         const rows = productTargetRowsByManager[name] ?? []
         const annualTarget = Math.round(computeWeighted(rows))
         const totalPrice = rows.reduce((s, r) => s + r.price * r.quantity, 0)
