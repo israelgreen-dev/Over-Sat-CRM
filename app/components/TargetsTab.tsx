@@ -634,7 +634,7 @@ export default function TargetsTab({
                   {rows.length === 0 && (
                     <tr>
                       <td colSpan={11} className="px-4 py-5 text-center text-xs text-gray-400">
-                        No products yet — click &quot;+ Add Product&quot; below.
+                        No lines yet — click &quot;+ Add Line&quot; below.
                       </td>
                     </tr>
                   )}
@@ -668,7 +668,7 @@ export default function TargetsTab({
                   onClick={() => addRow(name)}
                   className="rounded-lg px-3 py-1.5 text-xs font-semibold text-orange-500 hover:bg-orange-50 transition-colors"
                 >
-                  + Add Product
+                  + Add Line
                 </button>
               </div>
             )}
