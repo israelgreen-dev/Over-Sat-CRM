@@ -444,18 +444,60 @@ export default function TargetsTab({
               </div>
             </div>
             {planTarget > 0 && (
-              <div className="mt-4">
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ${exceeded ? 'bg-emerald-500' : 'bg-gradient-to-r from-emerald-600 to-emerald-400'}`}
-                    style={{ width: `${Math.min(100, pct)}%` }}
-                  />
+              <div className="mt-4 space-y-3">
+                {/* Planned coverage — managers' plans measured against the
+                    manual company target (only meaningful when one is set). */}
+                {onOverallYearlyTargetChange && overallYearlyTarget > 0 && (
+                  <div>
+                    <div className="mb-1 flex items-baseline justify-between">
+                      <span className="text-xs font-semibold text-gray-600">
+                        Planned — managers&apos; plans vs target
+                      </span>
+                      <span
+                        className={`text-xs font-bold tabular-nums ${overallTarget >= overallYearlyTarget ? 'text-blue-600' : 'text-amber-600'}`}
+                      >
+                        {Math.round((overallTarget / overallYearlyTarget) * 100)}%
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                      <div
+                        className={`h-full rounded-full transition-all duration-700 ${overallTarget >= overallYearlyTarget ? 'bg-blue-500' : 'bg-gradient-to-r from-amber-500 to-amber-400'}`}
+                        style={{
+                          width: `${Math.min(100, (overallTarget / overallYearlyTarget) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-1 text-xs text-gray-400">
+                      {overallTarget >= overallYearlyTarget
+                        ? `Plans cover the target (+${fmtShort(overallTarget - overallYearlyTarget)}) ✓`
+                        : `${fmtShort(overallYearlyTarget - overallTarget)} of the target has no plan behind it yet`}
+                    </p>
+                  </div>
+                )}
+                {/* Actual achievement — won value vs the plan */}
+                <div>
+                  <div className="mb-1 flex items-baseline justify-between">
+                    <span className="text-xs font-semibold text-gray-600">
+                      Actual — won vs target
+                    </span>
+                    <span
+                      className={`text-xs font-bold tabular-nums ${exceeded ? 'text-emerald-600' : 'text-gray-700'}`}
+                    >
+                      {pct}%
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      className={`h-full rounded-full transition-all duration-700 ${exceeded ? 'bg-emerald-500' : 'bg-gradient-to-r from-emerald-600 to-emerald-400'}`}
+                      style={{ width: `${Math.min(100, pct)}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-gray-400">
+                    {exceeded
+                      ? `Target exceeded by ${fmtShort(actualWon - planTarget)} ✓`
+                      : `${fmtShort(planTarget - actualWon)} left to close`}
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-gray-400">
-                  {exceeded
-                    ? `Target exceeded by ${fmtShort(actualWon - planTarget)} ✓`
-                    : `${fmtShort(planTarget - actualWon)} left to close`}
-                </p>
               </div>
             )}
           </div>
