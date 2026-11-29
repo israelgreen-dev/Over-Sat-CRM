@@ -719,6 +719,19 @@ export default function Dashboard() {
     [teamNames, yearFilteredOpps],
   )
 
+  // Account names + countries from the whole CRM — suggestions and country
+  // auto-fill for the Targets customer column.
+  const targetAccounts = useMemo(
+    () => [
+      ...leads.map((l) => ({ name: l.account, country: l.country ?? '' })),
+      ...liveOpps.map((o) => ({
+        name: (o.customer_name as string) ?? '',
+        country: (o.country as string) ?? '',
+      })),
+    ],
+    [leads, liveOpps],
+  )
+
   // Every account in the CRM (any owner) — powers the duplicate warning on
   // lead creation, independent of what the current persona can see.
   const existingAccounts = useMemo(
@@ -1313,6 +1326,7 @@ export default function Dashboard() {
               </div>
             ) : (
               <TargetsTab
+                accounts={targetAccounts}
                 managers={
                   isAdmin && !isHoS
                     ? managers.filter((m) => m.toLowerCase() === viewAs.toLowerCase())

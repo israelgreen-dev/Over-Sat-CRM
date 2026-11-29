@@ -1,7 +1,8 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { NumericInput } from './OpportunitiesTable'
+import { useEffect, useMemo, useState } from 'react'
+import { NumericInput, SearchableSelect } from './OpportunitiesTable'
+import { COUNTRIES } from '@/lib/opportunity'
 
 export type QKey = 'q1' | 'q2' | 'q3' | 'q4'
 // `manual` lists the quarters the user pinned by editing them; the rest
@@ -15,6 +16,10 @@ export type ProductTargetRow = {
   quantity: number
   probability: number
   description?: string
+  /** Who the target is planned for (free text; known CRM accounts suggested). */
+  customer?: string
+  /** Where — enables the by-country management rollup. */
+  country?: string
 }
 
 const fmt = (n: number) =>
@@ -46,6 +51,8 @@ function newRow(): ProductTargetRow {
     quantity: 1,
     probability: 100,
     description: '',
+    customer: '',
+    country: '',
   }
 }
 
@@ -66,6 +73,7 @@ export default function TargetsTab({
   productTargetRowsByManager,
   onProductTargetRowsByManagerChange,
   readOnly = false,
+  accounts = [],
 }: {
   managers: string[]
   managerTargets: Record<string, number>
@@ -79,8 +87,25 @@ export default function TargetsTab({
   productTargetRowsByManager: Record<string, ProductTargetRow[]>
   onProductTargetRowsByManagerChange: (v: Record<string, ProductTargetRow[]>) => void
   readOnly?: boolean
+  /** Known CRM accounts (from leads + opportunities) — powers the customer
+   *  suggestions and the country auto-fill. */
+  accounts?: { name: string; country: string }[]
 }) {
   const [copyTo, setCopyTo] = useState('')
+
+  // Deduped account names for the customer suggestion list, with a country
+  // lookup so picking a known customer fills its country automatically.
+  const accountOptions = useMemo(() => {
+    const byName = new Map<string, string>()
+    for (const a of accounts) {
+      const key = a.name.trim()
+      if (!key) continue
+      if (!byName.has(key.toLowerCase()) || (!byName.get(key.toLowerCase()) && a.country))
+        byName.set(key.toLowerCase(), a.country ?? '')
+    }
+    const names = Array.from(new Set(accounts.map((a) => a.name.trim()).filter(Boolean))).sort()
+    return { names, countryOf: (n: string) => byName.get(n.trim().toLowerCase()) ?? '' }
+  }, [accounts])
 
   const otherYears = availableYears.filter((y) => y !== selectedYear)
 
@@ -106,8 +131,27 @@ export default function TargetsTab({
     )
   }
 
+  // Multi-field update in one pass (used by the customer → country auto-fill).
+  function patchRow(name: string, id: string, patch: Partial<ProductTargetRow>) {
+    const rows = productTargetRowsByManager[name] ?? []
+    handleManagerRows(
+      name,
+      rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    )
+  }
+
   function addRow(name: string) {
     handleManagerRows(name, [...(productTargetRowsByManager[name] ?? []), newRow()])
+  }
+
+  // One-click copy of a row (fresh id) — the fastest way to fill similar lines.
+  function duplicateRow(name: string, id: string) {
+    const rows = productTargetRowsByManager[name] ?? []
+    const src = rows.find((r) => r.id === id)
+    if (!src) return
+    const copy = { ...src, id: Math.random().toString(36).slice(2) }
+    const idx = rows.findIndex((r) => r.id === id)
+    handleManagerRows(name, [...rows.slice(0, idx + 1), copy, ...rows.slice(idx + 1)])
   }
 
   function deleteRow(name: string, id: string) {
@@ -222,8 +266,36 @@ export default function TargetsTab({
     { q1: 0, q2: 0, q3: 0, q4: 0 },
   )
 
+  // ── Management rollups: weighted target by country / customer / product ──
+  function aggregateBy(key: 'country' | 'customer' | 'product') {
+    const map = new Map<string, { value: number; managers: Set<string> }>()
+    for (const name of managers) {
+      for (const r of productTargetRowsByManager[name] ?? []) {
+        const w = r.price * r.quantity * (r.probability / 100)
+        if (w <= 0) continue
+        const label = String(r[key] ?? '').trim() || 'Unassigned'
+        const e = map.get(label) ?? { value: 0, managers: new Set<string>() }
+        e.value += w
+        e.managers.add(name)
+        map.set(label, e)
+      }
+    }
+    return Array.from(map, ([label, e]) => ({
+      label,
+      value: Math.round(e.value),
+      managers: Array.from(e.managers),
+    })).sort((a, b) => b.value - a.value)
+  }
+
   return (
     <div className="space-y-6">
+      {/* Customer suggestions — every account known to the CRM */}
+      <datalist id="target-customer-options">
+        {accountOptions.names.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+
       {/* ── Page header ──────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -305,7 +377,13 @@ export default function TargetsTab({
                     <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
                       Product
                     </th>
-                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[180px]">
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[160px]">
+                      Customer
+                    </th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
+                      Country
+                    </th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
                       Description
                     </th>
                     <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-gray-500 min-w-[120px]">
@@ -350,6 +428,44 @@ export default function TargetsTab({
                                 </option>
                               ))}
                             </select>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {readOnly ? (
+                            <span className="text-sm text-gray-700">{row.customer || '—'}</span>
+                          ) : (
+                            <input
+                              type="text"
+                              value={row.customer ?? ''}
+                              list="target-customer-options"
+                              onChange={(e) => {
+                                const customer = e.target.value
+                                // Picking a known account auto-fills its country
+                                // (only when the row's country is still empty).
+                                const auto = accountOptions.countryOf(customer)
+                                patchRow(name, row.id, {
+                                  customer,
+                                  ...(auto && !(row.country ?? '').trim()
+                                    ? { country: auto }
+                                    : {}),
+                                })
+                              }}
+                              placeholder="Customer / account…"
+                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {readOnly ? (
+                            <span className="text-sm text-gray-700">{row.country || '—'}</span>
+                          ) : (
+                            <SearchableSelect
+                              value={row.country ?? ''}
+                              onChange={(v) => updateRow(name, row.id, 'country', v)}
+                              options={COUNTRIES}
+                              placeholder="Country…"
+                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
+                            />
                           )}
                         </td>
                         <td className="px-3 py-2">
@@ -428,8 +544,28 @@ export default function TargetsTab({
                         <td className="px-3 py-2 text-center font-bold text-emerald-600">
                           {fmtShort(wp)}
                         </td>
-                        <td className="px-2 py-2 text-center">
+                        <td className="px-2 py-2 text-center whitespace-nowrap">
                           {!readOnly && (
+                            <>
+                            <button
+                              onClick={() => duplicateRow(name, row.id)}
+                              title="Duplicate row — fastest way to add a similar line"
+                              className="rounded-lg p-1 text-gray-300 hover:bg-blue-50 hover:text-blue-500 transition-colors"
+                            >
+                              <svg
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                                strokeWidth={2}
+                              >
+                                <path
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
+                                />
+                              </svg>
+                            </button>
                             <button
                               onClick={() => deleteRow(name, row.id)}
                               title="Delete row"
@@ -449,6 +585,7 @@ export default function TargetsTab({
                                 />
                               </svg>
                             </button>
+                            </>
                           )}
                         </td>
                       </tr>
@@ -457,7 +594,7 @@ export default function TargetsTab({
 
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={8} className="px-4 py-5 text-center text-xs text-gray-400">
+                      <td colSpan={10} className="px-4 py-5 text-center text-xs text-gray-400">
                         No products yet — click &quot;+ Add Product&quot; below.
                       </td>
                     </tr>
@@ -467,7 +604,7 @@ export default function TargetsTab({
                     <tr className="border-t-2 border-gray-100 bg-slate-50 font-bold">
                       <td
                         className="px-4 py-2.5 text-xs uppercase tracking-wider text-gray-400"
-                        colSpan={4}
+                        colSpan={6}
                       >
                         Total
                       </td>
@@ -695,6 +832,76 @@ export default function TargetsTab({
               </tr>
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* ── Management summary — targets by country / customer / product ─────── */}
+      {overallTarget > 0 && (
+        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+            <h3 className="text-sm font-bold text-gray-900">
+              Management Summary — {selectedYear}
+            </h3>
+          </div>
+          <p className="mb-5 text-xs text-gray-400">
+            Weighted target rollups across all managers. &quot;Unassigned&quot; rows are missing a
+            country or customer — fill them in above for a complete picture.
+          </p>
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+            {(
+              [
+                ['By Country', 'country'],
+                ['By Customer', 'customer'],
+                ['By Product', 'product'],
+              ] as const
+            ).map(([title, key]) => {
+              const rows = aggregateBy(key)
+              const max = Math.max(...rows.map((r) => r.value), 1)
+              return (
+                <div key={key}>
+                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    {title}
+                  </p>
+                  {rows.length === 0 ? (
+                    <p className="text-xs text-gray-300">No target lines yet.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {rows.map((r) => (
+                        <div key={r.label}>
+                          <div className="mb-0.5 flex items-baseline justify-between gap-2">
+                            <span
+                              className={`truncate text-xs font-semibold ${r.label === 'Unassigned' ? 'text-amber-600' : 'text-gray-700'}`}
+                              title={`${r.label} — ${r.managers.join(', ')}`}
+                            >
+                              {r.label === 'Unassigned' ? '⚠ Unassigned' : r.label}
+                            </span>
+                            <span className="shrink-0 text-xs tabular-nums text-gray-500">
+                              <span className="font-bold text-gray-900">
+                                {fmtShort(r.value)}
+                              </span>
+                              <span className="ml-1 text-gray-400">
+                                {Math.round((r.value / overallTarget) * 100)}%
+                              </span>
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                            <div
+                              className={`h-full rounded-full transition-all ${r.label === 'Unassigned' ? 'bg-amber-300' : 'bg-amber-500'}`}
+                              style={{ width: `${(r.value / max) * 100}%` }}
+                            />
+                          </div>
+                          <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                            {r.managers.join(' · ')}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 
