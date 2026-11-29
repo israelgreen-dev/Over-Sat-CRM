@@ -366,6 +366,9 @@ export default function Dashboard() {
     [CURRENT_YEAR]: { ...MANAGER_TARGETS },
   })
 
+  // ── Manual company-wide yearly target (0 = derive from managers) ─────────
+  const [overallTargetsByYear, setOverallTargetsByYear] = useState<Record<string, number>>({})
+
   // ── Per-year quarterly targets ────────────────────────────────────────────
   const [quarterlyTargetsByYear, setQuarterlyTargetsByYear] = useState<
     Record<string, Record<string, QuarterlyData>>
@@ -425,6 +428,7 @@ export default function Dashboard() {
           if (t) setTargetsByYear({ [CURRENT_YEAR]: JSON.parse(t) })
         } catch {}
       }
+      if (s.overallTargetsByYear) setOverallTargetsByYear(s.overallTargetsByYear)
       if (s.quarterlyTargetsByYear) setQuarterlyTargetsByYear(s.quarterlyTargetsByYear)
       if (s.productTargetRowsByYear) setProductTargetRowsByYear(s.productTargetRowsByYear)
       if (s.probabilityDefaults)
@@ -452,6 +456,7 @@ export default function Dashboard() {
         headOfSales,
         partners,
         targetsByYear,
+        overallTargetsByYear,
         quarterlyTargetsByYear,
         productTargetRowsByYear,
         probabilityDefaults,
@@ -469,6 +474,7 @@ export default function Dashboard() {
     headOfSales,
     partners,
     targetsByYear,
+    overallTargetsByYear,
     quarterlyTargetsByYear,
     productTargetRowsByYear,
     probabilityDefaults,
@@ -519,6 +525,28 @@ export default function Dashboard() {
     () => Object.values(managerTargets).reduce((s, v) => s + v, 0),
     [managerTargets],
   )
+
+  // The company "Plan": the manual yearly target when set, else the sum of
+  // manager targets. For "All Years", each year resolves independently.
+  const companyTarget = useMemo(() => {
+    if (selectedYear === ALL_YEARS) {
+      const years = new Set([
+        ...Object.keys(productTargetRowsByYear),
+        ...Object.keys(overallTargetsByYear),
+      ])
+      let sum = 0
+      for (const y of years) {
+        const manual = overallTargetsByYear[y] ?? 0
+        sum +=
+          manual > 0
+            ? manual
+            : Object.values(targetsForYear(y)).reduce((s, v) => s + v, 0)
+      }
+      return sum
+    }
+    const manual = overallTargetsByYear[selectedYear] ?? 0
+    return manual > 0 ? manual : overallTarget
+  }, [selectedYear, overallTargetsByYear, productTargetRowsByYear, targetsForYear, overallTarget])
 
   // ── Quarterly targets for selected year ──────────────────────────────────
   // Only managers with a real annual target (backing product rows) contribute,
@@ -800,7 +828,7 @@ export default function Dashboard() {
     }),
     [visibleOpps],
   )
-  const bannerTarget = isFullAccess ? overallTarget : (managerTargets[viewAs] ?? 0)
+  const bannerTarget = isFullAccess ? companyTarget : (managerTargets[viewAs] ?? 0)
 
   // ── Handlers ─────────────────────────────────────────────────────────────
   const handleNewOpportunity = useCallback(() => {
@@ -1244,6 +1272,29 @@ export default function Dashboard() {
                   ))}
                 </div>
               </div>
+              {/* Plan vs Actual — won against the yearly target */}
+              {bannerTarget > 0 && (
+                <div className="mt-4">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-300 transition-all duration-700"
+                      style={{
+                        width: `${Math.min(100, (closedOrders / bannerTarget) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-slate-300">
+                    Plan vs Actual:{' '}
+                    <span className="font-bold text-white">
+                      {Math.round((closedOrders / bannerTarget) * 100)}%
+                    </span>{' '}
+                    — {fmtCurrency(closedOrders)} won of {fmtCurrency(bannerTarget)} planned
+                    {closedOrders >= bannerTarget
+                      ? ' · target exceeded ✓'
+                      : ` · ${fmtCurrency(bannerTarget - closedOrders)} to go`}
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -1259,6 +1310,7 @@ export default function Dashboard() {
               />
               {/* The management dashboard (formerly the Analytics tab) */}
               <AnalyticsTab
+                companyTarget={isFullAccess ? companyTarget : undefined}
                 opportunities={visibleOpps}
                 managers={isAdmin && !isHoS ? [viewAs] : allManagers}
                 managerTargets={
@@ -1356,7 +1408,18 @@ export default function Dashboard() {
             ) : (
               <TargetsTab
                 managerTerritories={managerTerritories}
+                managerColors={managerColors}
                 allowCopy={isHoS || isAdmin}
+                overallYearlyTarget={
+                  isHoS || isAdmin ? (overallTargetsByYear[selectedYear] ?? 0) : 0
+                }
+                onOverallYearlyTargetChange={
+                  isHoS || isAdmin
+                    ? (v) =>
+                        setOverallTargetsByYear((prev) => ({ ...prev, [selectedYear]: v }))
+                    : undefined
+                }
+                actualWon={closedOrders}
                 managers={
                   profile?.role === 'manager'
                     ? [profile.name]

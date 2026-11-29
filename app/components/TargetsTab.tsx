@@ -78,7 +78,11 @@ export default function TargetsTab({
   onProductTargetRowsByManagerChange,
   readOnly = false,
   managerTerritories = {},
+  managerColors = {},
   allowCopy = true,
+  overallYearlyTarget = 0,
+  onOverallYearlyTargetChange,
+  actualWon = 0,
 }: {
   managers: string[]
   managerTargets: Record<string, number>
@@ -94,8 +98,16 @@ export default function TargetsTab({
   readOnly?: boolean
   /** Territory per manager (Users tab) — powers the by-territory rollup. */
   managerTerritories?: Record<string, string>
+  /** Chart color per manager (Users tab). */
+  managerColors?: Record<string, string>
   /** Copy-to-year copies ALL managers' targets — admin/HoS only. */
   allowCopy?: boolean
+  /** Manual company-wide target for the year (0 = derive from managers). */
+  overallYearlyTarget?: number
+  /** Present only for admin/HoS — editing rights for the manual target. */
+  onOverallYearlyTargetChange?: (v: number) => void
+  /** Won value for the selected year (persona-scoped) — the "Actual". */
+  actualWon?: number
 }) {
   const [copyTo, setCopyTo] = useState('')
   const [showReport, setShowReport] = useState(false)
@@ -363,6 +375,93 @@ export default function TargetsTab({
         )}
       </div>
 
+      {/* ── Plan vs Actual ────────────────────────────────────────────────────── */}
+      {(() => {
+        // The company Plan: manual yearly target when set, else the sum of
+        // the managers shown (a manager's own view compares against their own
+        // plan; admin/HoS compare against the company's).
+        const planTarget = overallYearlyTarget > 0 ? overallYearlyTarget : overallTarget
+        const pct = planTarget > 0 ? Math.round((actualWon / planTarget) * 100) : 0
+        const exceeded = planTarget > 0 && actualWon >= planTarget
+        return (
+          <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+            <div className="mb-4 flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              <h3 className="text-sm font-bold text-gray-900">Plan vs Actual — {selectedYear}</h3>
+            </div>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  Overall Yearly Target
+                </p>
+                {onOverallYearlyTargetChange ? (
+                  <>
+                    <NumericInput
+                      className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-2 py-1.5 text-lg font-bold text-gray-900 focus:border-emerald-400 focus:outline-none"
+                      value={overallYearlyTarget}
+                      onChange={(v) => onOverallYearlyTargetChange(Math.max(0, v ?? 0))}
+                    />
+                    <p className="mt-1 text-[11px] text-gray-400">
+                      {overallYearlyTarget > 0
+                        ? 'Manual company target'
+                        : "0 — using managers' plans total"}
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-1 text-xl font-bold text-gray-900">{fmt(planTarget)}</p>
+                )}
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  {onOverallYearlyTargetChange ? "Managers' Plans Total" : 'Your Plan'}
+                </p>
+                <p className="mt-1 text-xl font-bold text-gray-900">{fmt(overallTarget)}</p>
+                {onOverallYearlyTargetChange && overallYearlyTarget > 0 && (
+                  <p
+                    className={`mt-1 text-[11px] font-semibold ${overallTarget >= overallYearlyTarget ? 'text-emerald-600' : 'text-amber-600'}`}
+                  >
+                    {overallTarget >= overallYearlyTarget
+                      ? `covers the target (+${fmtShort(overallTarget - overallYearlyTarget)})`
+                      : `${fmtShort(overallYearlyTarget - overallTarget)} unplanned`}
+                  </p>
+                )}
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  Actual Won
+                </p>
+                <p className="mt-1 text-xl font-bold text-emerald-600">{fmt(actualWon)}</p>
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                  Achievement
+                </p>
+                <p
+                  className={`mt-1 text-xl font-bold ${exceeded ? 'text-emerald-600' : 'text-gray-900'}`}
+                >
+                  {planTarget > 0 ? `${pct}%` : '—'}
+                </p>
+              </div>
+            </div>
+            {planTarget > 0 && (
+              <div className="mt-4">
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                  <div
+                    className={`h-full rounded-full transition-all duration-700 ${exceeded ? 'bg-emerald-500' : 'bg-gradient-to-r from-emerald-600 to-emerald-400'}`}
+                    style={{ width: `${Math.min(100, pct)}%` }}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-gray-400">
+                  {exceeded
+                    ? `Target exceeded by ${fmtShort(actualWon - planTarget)} ✓`
+                    : `${fmtShort(planTarget - actualWon)} left to close`}
+                </p>
+              </div>
+            )}
+          </div>
+        )
+      })()}
+
       {/* ── Company totals ────────────────────────────────────────────────────── */}
       {managers.length > 1 && (
         <div className="rounded-2xl border border-gray-200 bg-slate-50 shadow-sm overflow-x-auto">
@@ -418,7 +517,8 @@ export default function TargetsTab({
             country or customer — fill them in above for a complete picture.
           </p>
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            {[
+            {(
+              [
               {
                 title: 'By Manager',
                 // One bar per manager: their weighted annual target, with the
@@ -428,13 +528,18 @@ export default function TargetsTab({
                     label: n,
                     value: annualOf(n),
                     managers: [(managerTerritories[n] ?? '').trim() || '—'],
+                    color: managerColors[n] ?? '#94a3b8',
                   }))
                   .filter((r) => r.value > 0)
                   .sort((a, b) => b.value - a.value),
               },
               { title: 'By Customer', rows: aggregateBy('customer') },
               { title: 'By Product', rows: aggregateBy('product') },
-            ].map(({ title, rows }) => {
+              ] as {
+                title: string
+                rows: { label: string; value: number; managers: string[]; color?: string }[]
+              }[]
+            ).map(({ title, rows }) => {
               const max = Math.max(...rows.map((r) => r.value), 1)
               return (
                 <div key={title}>
@@ -465,8 +570,11 @@ export default function TargetsTab({
                           </div>
                           <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
                             <div
-                              className={`h-full rounded-full transition-all ${r.label === 'Unassigned' ? 'bg-amber-300' : 'bg-amber-500'}`}
-                              style={{ width: `${(r.value / max) * 100}%` }}
+                              className={`h-full rounded-full transition-all ${r.color ? '' : r.label === 'Unassigned' ? 'bg-amber-300' : 'bg-amber-500'}`}
+                              style={{
+                                width: `${(r.value / max) * 100}%`,
+                                ...(r.color ? { backgroundColor: r.color } : {}),
+                              }}
                             />
                           </div>
                           <p className="mt-0.5 truncate text-[10px] text-gray-400">
@@ -514,6 +622,7 @@ export default function TargetsTab({
           managers={managers}
           rowsByManager={productTargetRowsByManager}
           territories={managerTerritories}
+          managerColors={managerColors}
           quartersByManager={Object.fromEntries(
             managers.map((n) => [n, effectiveQuarters(n)]),
           )}
@@ -544,7 +653,13 @@ export default function TargetsTab({
           >
             {/* Manager header */}
             <div className="flex items-center gap-4 border-b border-gray-100 bg-slate-50 px-5 py-3">
-              <span className="font-bold text-gray-900">{name}</span>
+              <span className="flex items-center gap-2 font-bold text-gray-900">
+                <span
+                  className="h-3 w-3 shrink-0 rounded-full"
+                  style={{ backgroundColor: managerColors[name] ?? '#94a3b8' }}
+                />
+                {name}
+              </span>
               <span className="text-sm text-gray-400">
                 Annual Target:{' '}
                 <span className="font-semibold text-gray-700">{fmt(annualTarget)}</span>
@@ -1034,6 +1149,7 @@ function TargetsReport({
   managers,
   rowsByManager,
   territories,
+  managerColors = {},
   quartersByManager,
   onClose,
 }: {
@@ -1041,6 +1157,7 @@ function TargetsReport({
   managers: string[]
   rowsByManager: Record<string, ProductTargetRow[]>
   territories: Record<string, string>
+  managerColors?: Record<string, string>
   quartersByManager: Record<string, QuarterlyData>
   onClose: () => void
 }) {
@@ -1211,7 +1328,15 @@ function TargetsReport({
             <tbody className="divide-y divide-gray-100">
               {mgrStats.map((m) => (
                 <tr key={m.name}>
-                  <td className={`${td} font-semibold`}>{m.name}</td>
+                  <td className={`${td} font-semibold`}>
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: managerColors[m.name] ?? '#94a3b8' }}
+                      />
+                      {m.name}
+                    </span>
+                  </td>
                   <td className={td}>{m.territory}</td>
                   {(['q1', 'q2', 'q3', 'q4'] as QKey[]).map((k) => (
                     <td key={k} className={`${td} text-right`}>
@@ -1318,6 +1443,109 @@ function TargetsReport({
               )}
             </div>
           ))}
+        </div>
+
+        {/* Detailed plan — every line, per manager */}
+        <div className="mt-10">
+          <h2 className="mb-4 border-b-2 border-slate-800 pb-1 text-base font-bold text-gray-900">
+            Detailed Plan — All Lines
+          </h2>
+          {mgrStats.map((m) => {
+            const rows = (rowsByManager[m.name] ?? []).filter(
+              (r) => r.price * r.quantity > 0,
+            )
+            return (
+              <div key={m.name} className="mb-6">
+                <p className="mb-1.5 flex items-center gap-2 text-sm font-bold text-gray-900">
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: managerColors[m.name] ?? '#94a3b8' }}
+                  />
+                  {m.name}
+                  <span className="font-normal text-gray-400">· {m.territory}</span>
+                </p>
+                <table className="min-w-full border-collapse">
+                  <thead>
+                    <tr className="border-b border-gray-200 bg-gray-50 text-left">
+                      {[
+                        'Country',
+                        'Customer',
+                        'Product',
+                        'Quarter',
+                        'Note',
+                        'Units',
+                        'Unit Price ($)',
+                        'Total ($)',
+                        'Prob.',
+                        'Expected ($)',
+                      ].map((h, i) => (
+                        <th
+                          key={h}
+                          className={`px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-400 ${i >= 5 ? 'text-right' : ''}`}
+                        >
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {rows.map((r) => {
+                      const sale = r.price * r.quantity
+                      const exp = Math.round(sale * (r.probability / 100))
+                      return (
+                        <tr key={r.id}>
+                          <td className="px-2 py-1.5 text-sm text-gray-700">
+                            {r.country || '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-sm text-gray-700">
+                            {r.customer || '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-sm font-medium text-gray-800">
+                            {r.product || '—'}
+                          </td>
+                          <td className="px-2 py-1.5 text-sm text-amber-700">
+                            {r.quarter || '—'}
+                          </td>
+                          <td className="max-w-[180px] truncate px-2 py-1.5 text-xs text-gray-500">
+                            {r.description || ''}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-sm tabular-nums text-gray-700">
+                            {r.quantity}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-sm tabular-nums text-gray-700">
+                            {r.price.toLocaleString('en-US')}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-sm font-semibold tabular-nums text-blue-700">
+                            {sale.toLocaleString('en-US')}
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-sm tabular-nums text-purple-700">
+                            {r.probability}%
+                          </td>
+                          <td className="px-2 py-1.5 text-right text-sm font-bold tabular-nums text-emerald-700">
+                            {exp.toLocaleString('en-US')}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                    <tr className="border-t border-gray-200 bg-gray-50 font-bold">
+                      <td className="px-2 py-1.5 text-[11px] uppercase tracking-wider text-gray-500" colSpan={5}>
+                        Subtotal
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-sm tabular-nums">{m.units}</td>
+                      <td />
+                      <td className="px-2 py-1.5 text-right text-sm tabular-nums text-blue-700">
+                        {m.sales.toLocaleString('en-US')}
+                      </td>
+                      <td />
+                      <td className="px-2 py-1.5 text-right text-sm tabular-nums text-emerald-700">
+                        {m.expected.toLocaleString('en-US')}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )
+          })}
         </div>
 
         {/* Footer */}

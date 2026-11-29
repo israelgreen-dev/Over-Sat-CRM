@@ -116,6 +116,7 @@ const QUARTERS: { label: string; months: number[] }[] = [
 ]
 
 export default function AnalyticsTab({
+  companyTarget,
   opportunities,
   managers,
   managerTargets,
@@ -127,6 +128,9 @@ export default function AnalyticsTab({
   onYearChange,
   probabilityDefaults,
 }: {
+  /** Company "Plan": the manual yearly target when set; falls back to the
+   *  sum of manager targets when absent. */
+  companyTarget?: number
   opportunities: Opportunity[]
   managers: string[]
   managerTargets: Record<string, number>
@@ -229,7 +233,10 @@ export default function AnalyticsTab({
     .filter((o) => o.stage !== 'Loss')
     .reduce((s, o) => s + pipeVal(o), 0)
   const totalLostValue = losses.reduce((s, o) => s + pipeVal(o), 0)
-  const overallTarget = Object.values(managerTargets).reduce((s, v) => s + v, 0)
+  const overallTarget =
+    companyTarget && companyTarget > 0
+      ? companyTarget
+      : Object.values(managerTargets).reduce((s, v) => s + v, 0)
   const achievementPct = pct(totalWin, overallTarget)
   const winRateCount = pct(wins.length, opps.length)
   const winRateValue = pct(totalWin, totalForecast)

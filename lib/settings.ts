@@ -34,6 +34,8 @@ export type CRMSettings = {
   headOfSales: string
   partners: string[]
   targetsByYear: Record<string, Record<string, number>>
+  /** Manual company-wide yearly target; 0/absent = derive from managers. */
+  overallTargetsByYear: Record<string, number>
   quarterlyTargetsByYear: Record<string, Record<string, QuarterlyData>>
   productTargetRowsByYear: Record<string, Record<string, ProductTargetRow[]>>
   probabilityDefaults: Record<string, number>
@@ -50,6 +52,7 @@ const LS = {
   headOfSales: 'oversat_crm_head_of_sales',
   partners: 'oversat_crm_partners',
   targetsByYear: 'oversat_crm_targets_by_year',
+  overallTargetsByYear: 'oversat_crm_overall_targets_by_year',
   quarterlyTargetsByYear: 'oversat_crm_quarterly_targets_by_year',
   productTargetRowsByYear: 'oversat_crm_product_target_rows_by_year',
   probabilityDefaults: 'oversat_crm_probability_defaults',
@@ -74,6 +77,8 @@ function readLS(): Partial<CRMSettings> {
     if (pa) out.partners = JSON.parse(pa)
     const tby = localStorage.getItem(LS.targetsByYear)
     if (tby) out.targetsByYear = JSON.parse(tby)
+    const oty = localStorage.getItem(LS.overallTargetsByYear)
+    if (oty) out.overallTargetsByYear = JSON.parse(oty)
     const qty = localStorage.getItem(LS.quarterlyTargetsByYear)
     if (qty) out.quarterlyTargetsByYear = JSON.parse(qty)
     const ptr = localStorage.getItem(LS.productTargetRowsByYear)
@@ -100,6 +105,8 @@ function writeLS(s: Partial<CRMSettings>): void {
     if (s.partners !== undefined) localStorage.setItem(LS.partners, JSON.stringify(s.partners))
     if (s.targetsByYear !== undefined)
       localStorage.setItem(LS.targetsByYear, JSON.stringify(s.targetsByYear))
+    if (s.overallTargetsByYear !== undefined)
+      localStorage.setItem(LS.overallTargetsByYear, JSON.stringify(s.overallTargetsByYear))
     if (s.quarterlyTargetsByYear !== undefined)
       localStorage.setItem(LS.quarterlyTargetsByYear, JSON.stringify(s.quarterlyTargetsByYear))
     if (s.productTargetRowsByYear !== undefined)
@@ -140,6 +147,7 @@ export async function loadSettings(): Promise<Partial<CRMSettings>> {
       headOfSales: data.head_of_sales ?? ls.headOfSales ?? '',
       partners: data.partners ?? ls.partners,
       targetsByYear: data.targets_by_year ?? ls.targetsByYear,
+      overallTargetsByYear: data.overall_targets_by_year ?? ls.overallTargetsByYear,
       quarterlyTargetsByYear: data.quarterly_targets_by_year ?? ls.quarterlyTargetsByYear,
       productTargetRowsByYear: data.product_target_rows_by_year ?? ls.productTargetRowsByYear,
       probabilityDefaults: data.probability_defaults ?? ls.probabilityDefaults,
@@ -170,6 +178,8 @@ export async function saveSettings(s: Partial<CRMSettings>): Promise<void> {
     if (s.headOfSales !== undefined) row.head_of_sales = s.headOfSales
     if (s.partners !== undefined) row.partners = s.partners
     if (s.targetsByYear !== undefined) row.targets_by_year = s.targetsByYear
+    if (s.overallTargetsByYear !== undefined)
+      row.overall_targets_by_year = s.overallTargetsByYear
     if (s.quarterlyTargetsByYear !== undefined)
       row.quarterly_targets_by_year = s.quarterlyTargetsByYear
     if (s.productTargetRowsByYear !== undefined)
@@ -201,6 +211,10 @@ export async function saveSettings(s: Partial<CRMSettings>): Promise<void> {
       }
       if (error.message?.includes('notification_settings')) {
         delete payload.notification_settings
+        continue
+      }
+      if (error.message?.includes('overall_targets_by_year')) {
+        delete payload.overall_targets_by_year
         continue
       }
       break
