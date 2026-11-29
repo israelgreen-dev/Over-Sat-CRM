@@ -418,17 +418,26 @@ export default function TargetsTab({
             country or customer — fill them in above for a complete picture.
           </p>
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            {(
-              [
-                ['By Country', 'country'],
-                ['By Customer', 'customer'],
-                ['By Product', 'product'],
-              ] as const
-            ).map(([title, key]) => {
-              const rows = aggregateBy(key)
+            {[
+              {
+                title: 'By Manager',
+                // One bar per manager: their weighted annual target, with the
+                // territory as the sub-line.
+                rows: managers
+                  .map((n) => ({
+                    label: n,
+                    value: annualOf(n),
+                    managers: [(managerTerritories[n] ?? '').trim() || '—'],
+                  }))
+                  .filter((r) => r.value > 0)
+                  .sort((a, b) => b.value - a.value),
+              },
+              { title: 'By Customer', rows: aggregateBy('customer') },
+              { title: 'By Product', rows: aggregateBy('product') },
+            ].map(({ title, rows }) => {
               const max = Math.max(...rows.map((r) => r.value), 1)
               return (
-                <div key={key}>
+                <div key={title}>
                   <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-gray-400">
                     {title}
                   </p>
