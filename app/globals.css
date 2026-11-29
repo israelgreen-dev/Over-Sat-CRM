@@ -118,3 +118,24 @@ body {
     }
   }
 }
+
+/* Targets management report: when open, print only the report sheet */
+@media print {
+  body.targets-report-open {
+    visibility: hidden;
+  }
+  body.targets-report-open .print-report,
+  body.targets-report-open .print-report * {
+    visibility: visible;
+  }
+  body.targets-report-open .print-report {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    padding: 1.5rem !important;
+  }
+}

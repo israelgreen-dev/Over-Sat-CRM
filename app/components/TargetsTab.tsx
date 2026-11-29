@@ -16,10 +16,13 @@ export type ProductTargetRow = {
   quantity: number
   probability: number
   description?: string
-  /** Who the target is planned for (free text; known CRM accounts suggested). */
+  /** Who the target is planned for (free text). */
   customer?: string
   /** Where — enables the by-country management rollup. */
   country?: string
+  /** Which quarter the sale is planned for ('' = unassigned). When any line
+   *  has a quarter, the manager's quarterly split derives from the lines. */
+  quarter?: '' | 'Q1' | 'Q2' | 'Q3' | 'Q4'
 }
 
 const fmt = (n: number) =>
@@ -53,6 +56,7 @@ function newRow(): ProductTargetRow {
     description: '',
     customer: '',
     country: '',
+    quarter: '',
   }
 }
 
@@ -73,7 +77,7 @@ export default function TargetsTab({
   productTargetRowsByManager,
   onProductTargetRowsByManagerChange,
   readOnly = false,
-  accounts = [],
+  managerTerritories = {},
 }: {
   managers: string[]
   managerTargets: Record<string, number>
@@ -87,25 +91,11 @@ export default function TargetsTab({
   productTargetRowsByManager: Record<string, ProductTargetRow[]>
   onProductTargetRowsByManagerChange: (v: Record<string, ProductTargetRow[]>) => void
   readOnly?: boolean
-  /** Known CRM accounts (from leads + opportunities) — powers the customer
-   *  suggestions and the country auto-fill. */
-  accounts?: { name: string; country: string }[]
+  /** Territory per manager (Users tab) — powers the by-territory rollup. */
+  managerTerritories?: Record<string, string>
 }) {
   const [copyTo, setCopyTo] = useState('')
-
-  // Deduped account names for the customer suggestion list, with a country
-  // lookup so picking a known customer fills its country automatically.
-  const accountOptions = useMemo(() => {
-    const byName = new Map<string, string>()
-    for (const a of accounts) {
-      const key = a.name.trim()
-      if (!key) continue
-      if (!byName.has(key.toLowerCase()) || (!byName.get(key.toLowerCase()) && a.country))
-        byName.set(key.toLowerCase(), a.country ?? '')
-    }
-    const names = Array.from(new Set(accounts.map((a) => a.name.trim()).filter(Boolean))).sort()
-    return { names, countryOf: (n: string) => byName.get(n.trim().toLowerCase()) ?? '' }
-  }, [accounts])
+  const [showReport, setShowReport] = useState(false)
 
   const otherYears = availableYears.filter((y) => y !== selectedYear)
 
@@ -128,15 +118,6 @@ export default function TargetsTab({
     handleManagerRows(
       name,
       rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)),
-    )
-  }
-
-  // Multi-field update in one pass (used by the customer → country auto-fill).
-  function patchRow(name: string, id: string, patch: Partial<ProductTargetRow>) {
-    const rows = productTargetRowsByManager[name] ?? []
-    handleManagerRows(
-      name,
-      rows.map((r) => (r.id === id ? { ...r, ...patch } : r)),
     )
   }
 
@@ -195,7 +176,32 @@ export default function TargetsTab({
     return { ...out, manual: pins }
   }
 
+  // When any of a manager's lines carries a quarter, the split derives from
+  // the lines themselves (like the planning sheet): each assigned quarter sums
+  // its lines' expected revenue; lines without a quarter spread evenly.
+  function rowDrivenQuarters(name: string): QuarterlyData | null {
+    const rows = productTargetRowsByManager[name] ?? []
+    if (!rows.some((r) => r.quarter)) return null
+    const out: Record<QKey, number> = { q1: 0, q2: 0, q3: 0, q4: 0 }
+    let unassigned = 0
+    for (const r of rows) {
+      const w = r.price * r.quantity * (r.probability / 100)
+      if (w <= 0) continue
+      const k = (r.quarter ?? '').toLowerCase() as QKey | ''
+      if (k && ALL_Q.includes(k as QKey)) out[k as QKey] += w
+      else unassigned += w
+    }
+    const spread = unassigned / 4
+    const vals = ALL_Q.map((k) => Math.round(out[k] + spread))
+    // Rounding drift lands on Q4 so the quarters always sum to the annual.
+    const annual = annualOf(name)
+    const drift = annual - vals.reduce((s, v) => s + v, 0)
+    return { q1: vals[0], q2: vals[1], q3: vals[2], q4: vals[3] + drift, manual: [] }
+  }
+
   function effectiveQuarters(name: string): QuarterlyData {
+    const fromRows = rowDrivenQuarters(name)
+    if (fromRows) return fromRows
     const stored = quarterlyTargets[name]
     const manual = ((stored?.manual ?? []) as QKey[]).filter((k) => ALL_Q.includes(k))
     const vals: Record<QKey, number> = {
@@ -287,15 +293,28 @@ export default function TargetsTab({
     })).sort((a, b) => b.value - a.value)
   }
 
+  // By-territory rollup: a manager's whole weighted target goes to their
+  // territory (from the Users tab); managers without one group as Unassigned.
+  function aggregateByTerritory() {
+    const map = new Map<string, { value: number; managers: Set<string> }>()
+    for (const name of managers) {
+      const w = computeWeighted(productTargetRowsByManager[name] ?? [])
+      if (w <= 0) continue
+      const label = (managerTerritories[name] ?? '').trim() || 'Unassigned'
+      const e = map.get(label) ?? { value: 0, managers: new Set<string>() }
+      e.value += w
+      e.managers.add(name)
+      map.set(label, e)
+    }
+    return Array.from(map, ([label, e]) => ({
+      label,
+      value: Math.round(e.value),
+      managers: Array.from(e.managers),
+    })).sort((a, b) => b.value - a.value)
+  }
+
   return (
     <div className="space-y-6">
-      {/* Customer suggestions — every account known to the CRM */}
-      <datalist id="target-customer-options">
-        {accountOptions.names.map((n) => (
-          <option key={n} value={n} />
-        ))}
-      </datalist>
-
       {/* ── Page header ──────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -354,6 +373,8 @@ export default function TargetsTab({
         const totalPrice = rows.reduce((s, r) => s + r.price * r.quantity, 0)
         const qt = effectiveQuarters(name)
         const qSum = QUARTERS.reduce((s, q) => s + qt[q], 0)
+        // Lines with quarters drive the split; manual editing is then off.
+        const rowDriven = rowDrivenQuarters(name) !== null
 
         return (
           <div
@@ -375,15 +396,18 @@ export default function TargetsTab({
                 <thead>
                   <tr className="border-b border-gray-50 bg-white">
                     <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
-                      Product
+                      Country
                     </th>
                     <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[160px]">
                       Customer
                     </th>
                     <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
-                      Country
+                      Product
                     </th>
-                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
+                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-amber-500 min-w-[85px]">
+                      Quarter
+                    </th>
+                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[140px]">
                       Description
                     </th>
                     <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-gray-500 min-w-[120px]">
@@ -412,6 +436,34 @@ export default function TargetsTab({
                       <tr key={row.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/40'}>
                         <td className="px-4 py-2">
                           {readOnly ? (
+                            <span className="text-sm text-gray-700">{row.country || '—'}</span>
+                          ) : (
+                            <SearchableSelect
+                              value={row.country ?? ''}
+                              onChange={(v) => updateRow(name, row.id, 'country', v)}
+                              options={COUNTRIES}
+                              placeholder="Country…"
+                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {readOnly ? (
+                            <span className="text-sm text-gray-700">{row.customer || '—'}</span>
+                          ) : (
+                            <input
+                              type="text"
+                              value={row.customer ?? ''}
+                              onChange={(e) =>
+                                updateRow(name, row.id, 'customer', e.target.value)
+                              }
+                              placeholder="Customer…"
+                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
+                            />
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          {readOnly ? (
                             <span className="text-sm text-gray-700">{row.product || '—'}</span>
                           ) : (
                             <select
@@ -432,40 +484,24 @@ export default function TargetsTab({
                         </td>
                         <td className="px-3 py-2">
                           {readOnly ? (
-                            <span className="text-sm text-gray-700">{row.customer || '—'}</span>
+                            <span className="block text-center text-sm font-semibold text-amber-700">
+                              {row.quarter || '—'}
+                            </span>
                           ) : (
-                            <input
-                              type="text"
-                              value={row.customer ?? ''}
-                              list="target-customer-options"
-                              onChange={(e) => {
-                                const customer = e.target.value
-                                // Picking a known account auto-fills its country
-                                // (only when the row's country is still empty).
-                                const auto = accountOptions.countryOf(customer)
-                                patchRow(name, row.id, {
-                                  customer,
-                                  ...(auto && !(row.country ?? '').trim()
-                                    ? { country: auto }
-                                    : {}),
-                                })
-                              }}
-                              placeholder="Customer / account…"
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="text-sm text-gray-700">{row.country || '—'}</span>
-                          ) : (
-                            <SearchableSelect
-                              value={row.country ?? ''}
-                              onChange={(v) => updateRow(name, row.id, 'country', v)}
-                              options={COUNTRIES}
-                              placeholder="Country…"
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            />
+                            <select
+                              value={row.quarter ?? ''}
+                              onChange={(e) =>
+                                updateRow(name, row.id, 'quarter', e.target.value)
+                              }
+                              className="w-full rounded-lg border border-amber-100 bg-amber-50 px-2 py-1.5 text-center text-sm font-medium text-gray-900 focus:border-amber-400 focus:bg-white focus:outline-none transition-colors"
+                            >
+                              <option value="">—</option>
+                              {(['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => (
+                                <option key={q} value={q}>
+                                  {q}
+                                </option>
+                              ))}
+                            </select>
                           )}
                         </td>
                         <td className="px-3 py-2">
@@ -594,7 +630,7 @@ export default function TargetsTab({
 
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={10} className="px-4 py-5 text-center text-xs text-gray-400">
+                      <td colSpan={11} className="px-4 py-5 text-center text-xs text-gray-400">
                         No products yet — click &quot;+ Add Product&quot; below.
                       </td>
                     </tr>
@@ -604,7 +640,7 @@ export default function TargetsTab({
                     <tr className="border-t-2 border-gray-100 bg-slate-50 font-bold">
                       <td
                         className="px-4 py-2.5 text-xs uppercase tracking-wider text-gray-400"
-                        colSpan={6}
+                        colSpan={7}
                       >
                         Total
                       </td>
@@ -654,7 +690,15 @@ export default function TargetsTab({
                   <tr className="bg-white">
                     {/* Reset-to-even-split button aligned right in its cell */}
                     <td className="px-3 py-2 text-right">
-                      {!readOnly && (
+                      {rowDriven && (
+                        <span
+                          className="text-[10px] font-semibold uppercase tracking-wider text-amber-500"
+                          title="Quarters are summed from the product lines' Quarter column"
+                        >
+                          From lines
+                        </span>
+                      )}
+                      {!readOnly && !rowDriven && (
                         <button
                           onClick={() => {
                             onQuarterlyTargetsChange({
@@ -691,8 +735,11 @@ export default function TargetsTab({
                       const isManual = (qt.manual ?? []).includes(q)
                       return (
                         <td key={q} className="px-3 py-2 w-28 align-top">
-                          {readOnly ? (
-                            <span className="block text-center text-sm font-semibold text-amber-700">
+                          {readOnly || rowDriven ? (
+                            <span
+                              className="block text-center text-sm font-semibold text-amber-700"
+                              title={rowDriven ? 'Derived from the lines above' : undefined}
+                            >
                               {fmtShort(qt[q])}
                             </span>
                           ) : (
@@ -905,6 +952,44 @@ export default function TargetsTab({
         </div>
       )}
 
+      {/* ── Report generator ─────────────────────────────────────────────────── */}
+      {overallTarget > 0 && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => setShowReport(true)}
+            className="flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-amber-400"
+          >
+            <svg
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 17v-2a2 2 0 012-2h2a2 2 0 012 2v2m-8 4h10a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0014.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
+              />
+            </svg>
+            Generate Management Report
+          </button>
+        </div>
+      )}
+
+      {showReport && (
+        <TargetsReport
+          year={selectedYear}
+          managers={managers}
+          rowsByManager={productTargetRowsByManager}
+          territories={managerTerritories}
+          quartersByManager={Object.fromEntries(
+            managers.map((n) => [n, effectiveQuarters(n)]),
+          )}
+          onClose={() => setShowReport(false)}
+        />
+      )}
+
       {/* Legend */}
       {managers.length > 0 && (
         <div className="flex flex-wrap items-center gap-4 text-xs text-gray-400">
@@ -922,6 +1007,316 @@ export default function TargetsTab({
           </span>
         </div>
       )}
+    </div>
+  )
+}
+
+// ── Management report ─────────────────────────────────────────────────────────
+// Printable "Annual Sales Plan" modeled on the company's planning sheet:
+// one row per manager (territory, Q1–Q4, per-product sales, units, plan,
+// expected revenue) with a company TOTAL, followed by rollups by territory,
+// country, customer and product. The toolbar prints or closes; print CSS in
+// globals.css isolates the sheet.
+function TargetsReport({
+  year,
+  managers,
+  rowsByManager,
+  territories,
+  quartersByManager,
+  onClose,
+}: {
+  year: string
+  managers: string[]
+  rowsByManager: Record<string, ProductTargetRow[]>
+  territories: Record<string, string>
+  quartersByManager: Record<string, QuarterlyData>
+  onClose: () => void
+}) {
+  useEffect(() => {
+    document.body.classList.add('targets-report-open')
+    return () => document.body.classList.remove('targets-report-open')
+  }, [])
+
+  const mgrStats = managers
+    .map((name) => {
+      const rows = rowsByManager[name] ?? []
+      const sales = rows.reduce((s, r) => s + r.price * r.quantity, 0)
+      const expected = rows.reduce((s, r) => s + r.price * r.quantity * (r.probability / 100), 0)
+      const units = rows.reduce((s, r) => s + (r.quantity || 0), 0)
+      const perProduct: Record<string, number> = {}
+      for (const r of rows) {
+        const sale = r.price * r.quantity
+        if (sale <= 0) continue
+        const p = r.product || 'Unspecified'
+        perProduct[p] = (perProduct[p] ?? 0) + sale
+      }
+      return {
+        name,
+        territory: (territories[name] ?? '').trim() || '—',
+        q: quartersByManager[name] ?? { q1: 0, q2: 0, q3: 0, q4: 0 },
+        sales,
+        expected: Math.round(expected),
+        units,
+        perProduct,
+      }
+    })
+    .filter((m) => m.sales > 0)
+    .sort((a, b) => b.expected - a.expected)
+
+  const productCols = Array.from(
+    new Set(mgrStats.flatMap((m) => Object.keys(m.perProduct))),
+  ).sort()
+
+  const total = {
+    sales: mgrStats.reduce((s, m) => s + m.sales, 0),
+    expected: mgrStats.reduce((s, m) => s + m.expected, 0),
+    units: mgrStats.reduce((s, m) => s + m.units, 0),
+    q: (['q1', 'q2', 'q3', 'q4'] as QKey[]).map((k) =>
+      mgrStats.reduce((s, m) => s + (m.q[k] ?? 0), 0),
+    ),
+    perProduct: Object.fromEntries(
+      productCols.map((p) => [p, mgrStats.reduce((s, m) => s + (m.perProduct[p] ?? 0), 0)]),
+    ) as Record<string, number>,
+  }
+
+  // Rollups with units / sales / expected per label.
+  function rollup(pick: (r: ProductTargetRow, manager: string) => string) {
+    const map = new Map<string, { units: number; sales: number; expected: number }>()
+    for (const name of managers) {
+      for (const r of rowsByManager[name] ?? []) {
+        const sales = r.price * r.quantity
+        if (sales <= 0) continue
+        const label = pick(r, name).trim() || 'Unassigned'
+        const e = map.get(label) ?? { units: 0, sales: 0, expected: 0 }
+        e.units += r.quantity || 0
+        e.sales += sales
+        e.expected += sales * (r.probability / 100)
+        map.set(label, e)
+      }
+    }
+    return Array.from(map, ([label, e]) => ({ label, ...e, expected: Math.round(e.expected) }))
+      .sort((a, b) => b.expected - a.expected)
+  }
+
+  const sections: { title: string; rows: ReturnType<typeof rollup> }[] = [
+    { title: 'By Territory', rows: rollup((_, m) => territories[m] ?? '') },
+    { title: 'By Country', rows: rollup((r) => r.country ?? '') },
+    { title: 'By Customer', rows: rollup((r) => r.customer ?? '') },
+    { title: 'By Product', rows: rollup((r) => r.product ?? '') },
+  ]
+
+  const generated = new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  })
+
+  const th = 'px-3 py-2 text-xs font-semibold text-white whitespace-nowrap'
+  const td = 'px-3 py-2 text-sm text-gray-800 whitespace-nowrap tabular-nums'
+
+  return (
+    <div className="fixed inset-0 z-[100] overflow-y-auto bg-gray-200/95">
+      {/* Toolbar — never printed */}
+      <div className="no-print sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-3 shadow-sm">
+        <p className="text-sm font-bold text-gray-900">Management Report — preview</p>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => window.print()}
+            className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 transition-colors"
+          >
+            🖨 Print / Save as PDF
+          </button>
+          <button
+            onClick={onClose}
+            className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-colors"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+
+      {/* The sheet */}
+      <div className="print-report mx-auto my-6 max-w-6xl bg-white p-10 shadow-xl">
+        {/* Letterhead */}
+        <div className="mb-6 flex items-center justify-between border-b-2 border-gray-200 pb-5">
+          <div className="flex items-center gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/OS-Logo.png" alt="Over-Sat" style={{ height: 44, width: 'auto' }} />
+            <div className="border-l border-gray-300 pl-4">
+              <h1 className="text-xl font-bold text-gray-900">Annual Sales Plan — {year}</h1>
+              <p className="text-xs text-gray-500">All Sales Managers · Amounts in US$</p>
+            </div>
+          </div>
+          <div className="text-right text-xs text-gray-400">
+            <p>Generated {generated}</p>
+            <p>Over-Sat CRM</p>
+          </div>
+        </div>
+
+        {/* Headline numbers */}
+        <div className="mb-6 grid grid-cols-4 gap-3">
+          {[
+            ['Annual Sales Plan', fmt(total.sales), 'text-blue-700'],
+            ['Expected Revenue', fmt(total.expected), 'text-emerald-700'],
+            ['Total Units', String(total.units), 'text-gray-900'],
+            [
+              'Avg. Probability',
+              total.sales > 0 ? `${Math.round((total.expected / total.sales) * 100)}%` : '—',
+              'text-purple-700',
+            ],
+          ].map(([label, value, cls]) => (
+            <div key={label} className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+                {label}
+              </p>
+              <p className={`mt-0.5 text-lg font-bold ${cls}`}>{value}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Main table — one row per manager */}
+        <div className="mb-8 overflow-x-auto">
+          <table className="min-w-full border-collapse">
+            <thead>
+              <tr className="bg-slate-800">
+                <th className={`${th} rounded-l-md text-left`}>Sales Manager</th>
+                <th className={`${th} text-left`}>Territory</th>
+                {(['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => (
+                  <th key={q} className={`${th} text-right`}>
+                    {q} ($)
+                  </th>
+                ))}
+                {productCols.map((p) => (
+                  <th key={p} className={`${th} text-right`}>
+                    {p} ($)
+                  </th>
+                ))}
+                <th className={`${th} text-right`}>Units</th>
+                <th className={`${th} text-right`}>Sales Plan ($)</th>
+                <th className={`${th} rounded-r-md text-right`}>Expected ($)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {mgrStats.map((m) => (
+                <tr key={m.name}>
+                  <td className={`${td} font-semibold`}>{m.name}</td>
+                  <td className={td}>{m.territory}</td>
+                  {(['q1', 'q2', 'q3', 'q4'] as QKey[]).map((k) => (
+                    <td key={k} className={`${td} text-right`}>
+                      {(m.q[k] ?? 0).toLocaleString('en-US')}
+                    </td>
+                  ))}
+                  {productCols.map((p) => (
+                    <td key={p} className={`${td} text-right`}>
+                      {(m.perProduct[p] ?? 0).toLocaleString('en-US')}
+                    </td>
+                  ))}
+                  <td className={`${td} text-right`}>{m.units}</td>
+                  <td className={`${td} text-right font-semibold text-blue-700`}>
+                    {m.sales.toLocaleString('en-US')}
+                  </td>
+                  <td className={`${td} text-right font-bold text-emerald-700`}>
+                    {m.expected.toLocaleString('en-US')}
+                  </td>
+                </tr>
+              ))}
+              <tr className="border-t-2 border-gray-300 bg-slate-50 font-bold">
+                <td className={`${td} uppercase`} colSpan={2}>
+                  Total Company
+                </td>
+                {total.q.map((v, i) => (
+                  <td key={i} className={`${td} text-right`}>
+                    {v.toLocaleString('en-US')}
+                  </td>
+                ))}
+                {productCols.map((p) => (
+                  <td key={p} className={`${td} text-right`}>
+                    {total.perProduct[p].toLocaleString('en-US')}
+                  </td>
+                ))}
+                <td className={`${td} text-right`}>{total.units}</td>
+                <td className={`${td} text-right text-blue-700`}>
+                  {total.sales.toLocaleString('en-US')}
+                </td>
+                <td className={`${td} text-right text-emerald-700`}>
+                  {total.expected.toLocaleString('en-US')}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        {/* Rollup sections */}
+        <div className="grid grid-cols-2 gap-x-10 gap-y-8">
+          {sections.map(({ title, rows }) => (
+            <div key={title}>
+              <h3 className="mb-2 border-b-2 border-amber-400 pb-1 text-sm font-bold text-gray-900">
+                {title}
+              </h3>
+              {rows.length === 0 ? (
+                <p className="text-xs text-gray-400">No data.</p>
+              ) : (
+                <table className="min-w-full border-collapse">
+                  <thead>
+                    <tr className="border-b border-gray-200 text-left">
+                      <th className="py-1.5 pr-3 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        {title.replace('By ', '')}
+                      </th>
+                      <th className="py-1.5 pr-3 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        Units
+                      </th>
+                      <th className="py-1.5 pr-3 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        Sales ($)
+                      </th>
+                      <th className="py-1.5 pr-3 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        Expected ($)
+                      </th>
+                      <th className="py-1.5 text-right text-[11px] font-semibold uppercase tracking-wider text-gray-400">
+                        Share
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {rows.map((r) => (
+                      <tr key={r.label}>
+                        <td
+                          className={`py-1.5 pr-3 text-sm ${r.label === 'Unassigned' ? 'font-semibold text-amber-600' : 'text-gray-800'}`}
+                        >
+                          {r.label}
+                        </td>
+                        <td className="py-1.5 pr-3 text-right text-sm tabular-nums text-gray-600">
+                          {r.units}
+                        </td>
+                        <td className="py-1.5 pr-3 text-right text-sm tabular-nums text-gray-800">
+                          {r.sales.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-1.5 pr-3 text-right text-sm font-semibold tabular-nums text-emerald-700">
+                          {r.expected.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-1.5 text-right text-sm tabular-nums text-gray-500">
+                          {total.expected > 0
+                            ? Math.round((r.expected / total.expected) * 100)
+                            : 0}
+                          %
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Footer */}
+        <div className="mt-8 border-t border-gray-200 pt-4 text-center text-[11px] text-gray-400">
+          <p>
+            Sales Plan = units × unit price · Expected Revenue = sales × probability · Quarters
+            show expected revenue
+          </p>
+          <p className="mt-0.5 font-semibold">Over-Sat Proprietary &amp; Confidential</p>
+        </div>
+      </div>
     </div>
   )
 }
