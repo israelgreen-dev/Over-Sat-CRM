@@ -440,8 +440,11 @@ export default function Dashboard() {
   // ── Persist settings — localStorage + Supabase, debounced ─────────────────
   // Debounced so typing in a target/territory/probability field doesn't fire
   // a Supabase upsert on every keystroke; only the settled value is synced.
+  // Managers cannot write crm_settings (RLS): their target edits are synced
+  // through /api/targets below instead, which merges only their own slice.
   useEffect(() => {
     if (!settingsLoaded) return
+    if (profile?.role === 'manager') return
     const t = setTimeout(() => {
       saveSettings({
         managers,
@@ -460,6 +463,7 @@ export default function Dashboard() {
     return () => clearTimeout(t)
   }, [
     settingsLoaded,
+    profile?.role,
     managers,
     products,
     headOfSales,
@@ -472,6 +476,44 @@ export default function Dashboard() {
     managerTerritories,
     notificationSettings,
   ])
+
+  // ── Manager target sync — own slice only, via /api/targets ───────────────
+  useEffect(() => {
+    if (!settingsLoaded || profile?.role !== 'manager' || !profile.name) return
+    const name = profile.name
+    const t = setTimeout(async () => {
+      const years: Record<
+        string,
+        { rows?: ProductTargetRow[]; quarters?: QuarterlyData }
+      > = {}
+      for (const [year, byMgr] of Object.entries(productTargetRowsByYear)) {
+        if (byMgr[name]) years[year] = { rows: byMgr[name] }
+      }
+      for (const [year, byMgr] of Object.entries(quarterlyTargetsByYear)) {
+        if (byMgr[name]) years[year] = { ...(years[year] ?? {}), quarters: byMgr[name] }
+      }
+      if (Object.keys(years).length === 0) return
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession()
+        const res = await fetch('/api/targets', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.access_token
+              ? { Authorization: `Bearer ${session.access_token}` }
+              : {}),
+          },
+          body: JSON.stringify({ years }),
+        })
+        if (!res.ok) console.error('Target sync failed:', (await res.json()).error)
+      } catch (e) {
+        console.error('Target sync failed:', e)
+      }
+    }, 800)
+    return () => clearTimeout(t)
+  }, [settingsLoaded, profile, productTargetRowsByYear, quarterlyTargetsByYear])
 
   const overallTarget = useMemo(
     () => Object.values(managerTargets).reduce((s, v) => s + v, 0),
@@ -626,7 +668,7 @@ export default function Dashboard() {
               ]
             : isPartner
               ? ['Dashboard', 'Sales Managers', 'Leads', 'Opportunities', 'Projection']
-              : ['Dashboard', 'Leads', 'Opportunities', 'Projection'],
+              : ['Dashboard', 'Leads', 'Opportunities', 'Targets', 'Projection'],
     [isAdmin, isHoS, isPartner],
   )
   const safeTab: Tab = tabs.includes(activeTab) ? activeTab : 'Dashboard'
@@ -1305,7 +1347,7 @@ export default function Dashboard() {
           )}
 
           {safeTab === 'Targets' &&
-            (isHoS || isAdmin) &&
+            (isHoS || isAdmin || profile?.role === 'manager') &&
             (selectedYear === ALL_YEARS ? (
               <div className="rounded-2xl border border-gray-100 bg-white px-5 py-12 text-center text-sm text-gray-400 shadow-sm">
                 Targets are set per year. Select a specific year from the header to view or edit
@@ -1314,13 +1356,16 @@ export default function Dashboard() {
             ) : (
               <TargetsTab
                 managerTerritories={managerTerritories}
+                allowCopy={isHoS || isAdmin}
                 managers={
-                  isAdmin && !isHoS
-                    ? managers.filter((m) => m.toLowerCase() === viewAs.toLowerCase())
-                    : managers.filter(
-                        (m) =>
-                          hosIsAlsoManager || m.toLowerCase() !== headOfSales.toLowerCase(),
-                      )
+                  profile?.role === 'manager'
+                    ? [profile.name]
+                    : isAdmin && !isHoS
+                      ? managers.filter((m) => m.toLowerCase() === viewAs.toLowerCase())
+                      : managers.filter(
+                          (m) =>
+                            hosIsAlsoManager || m.toLowerCase() !== headOfSales.toLowerCase(),
+                        )
                 }
                 managerTargets={managerTargets}
                 onManagerTargetsChange={setManagerTargets}

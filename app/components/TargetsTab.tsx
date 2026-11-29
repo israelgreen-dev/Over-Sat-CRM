@@ -78,6 +78,7 @@ export default function TargetsTab({
   onProductTargetRowsByManagerChange,
   readOnly = false,
   managerTerritories = {},
+  allowCopy = true,
 }: {
   managers: string[]
   managerTargets: Record<string, number>
@@ -93,6 +94,8 @@ export default function TargetsTab({
   readOnly?: boolean
   /** Territory per manager (Users tab) — powers the by-territory rollup. */
   managerTerritories?: Record<string, string>
+  /** Copy-to-year copies ALL managers' targets — admin/HoS only. */
+  allowCopy?: boolean
 }) {
   const [copyTo, setCopyTo] = useState('')
   const [showReport, setShowReport] = useState(false)
@@ -325,7 +328,7 @@ export default function TargetsTab({
             &nbsp;·&nbsp; Each manager&apos;s target is derived from their product forecast.
           </p>
         </div>
-        {otherYears.length > 0 && !readOnly && (
+        {otherYears.length > 0 && !readOnly && allowCopy && (
           <div className="flex items-center gap-2">
             <select
               className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-sm text-gray-700 focus:outline-none"
