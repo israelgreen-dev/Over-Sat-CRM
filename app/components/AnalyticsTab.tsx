@@ -519,7 +519,7 @@ export default function AnalyticsTab({
         <KpiTile
           label="Annual Target"
           value={fmtShort(overallTarget)}
-          sub="sum of manager quotas"
+          sub={`${selectedYear} · sum of manager quotas`}
           accent="border-blue-500"
         />
         <KpiTile
@@ -562,7 +562,7 @@ export default function AnalyticsTab({
 
       {/* ── Target vs Actual ──────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Section title="Planned vs Actual" subtitle="Quarterly target against closed-won value">
+        <Section title="Planned vs Actual" subtitle={`Quarterly target against closed-won value · ${selectedYear}`}>
           {hasPlanVsActual ? (
             <>
               <ResponsiveContainer width="100%" height={240}>
@@ -601,7 +601,7 @@ export default function AnalyticsTab({
 
         <Section
           title="Achievement by Manager"
-          subtitle="Won value against each manager's annual target"
+          subtitle={`Won value against each manager's annual target · ${selectedYear}`}
         >
           {mgrData.length === 0 ? (
             <Empty />
@@ -659,7 +659,7 @@ export default function AnalyticsTab({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Section
           title="Pipeline by Stage"
-          subtitle="Deal value and count at every stage of the funnel"
+          subtitle={`Deal value and count at every stage of the funnel · ${selectedYear}`}
         >
           {opps.length === 0 ? (
             <Empty />
@@ -693,7 +693,7 @@ export default function AnalyticsTab({
 
         <Section
           title="Open Deal Health"
-          subtitle="Status of active deals, and what a typical outcome is worth"
+          subtitle={`Status of active deals, and what a typical outcome is worth · ${selectedYear}`}
         >
           {active.length === 0 ? (
             <Empty />
@@ -754,7 +754,7 @@ export default function AnalyticsTab({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Section
           title="Lead Engine"
-          subtitle="Top of the funnel — lead status and conversion into opportunities"
+          subtitle={`Top of the funnel — lead status and conversion into opportunities · ${selectedYear}`}
         >
           {leads.length === 0 ? (
             <Empty />
@@ -800,7 +800,7 @@ export default function AnalyticsTab({
           )}
         </Section>
 
-        <Section title="Loss Review" subtitle="Why deals are lost — learn from every closed-lost">
+        <Section title="Loss Review" subtitle={`Why deals are lost — learn from every closed-lost · ${selectedYear}`}>
           {losses.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-400">
               No lost deals in this period. 🎉
@@ -839,7 +839,7 @@ export default function AnalyticsTab({
 
       {/* ── Where the business is ─────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Section title="Revenue by Product" subtitle="Deal value per product across the pipeline">
+        <Section title="Revenue by Product" subtitle={`Deal value per product across the pipeline · ${selectedYear}`}>
           {prodData.length === 0 ? (
             <Empty />
           ) : (
@@ -869,7 +869,7 @@ export default function AnalyticsTab({
           )}
         </Section>
 
-        <Section title="Pipeline by Country" subtitle="Top markets by total deal value">
+        <Section title="Pipeline by Country" subtitle={`Top markets by total deal value · ${selectedYear}`}>
           {cntryData.length === 0 ? (
             <Empty />
           ) : (
@@ -903,7 +903,7 @@ export default function AnalyticsTab({
       {leadReport.rows.length > 0 && (
         <Section
           title="Leads by Sales Manager"
-          subtitle="Workload, status mix and follow-up discipline per manager — the management view"
+          subtitle={`Workload, status mix and follow-up discipline per manager · ${selectedYear}`}
         >
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">

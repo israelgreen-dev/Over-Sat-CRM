@@ -511,7 +511,7 @@ export default function TargetsTab({
             <thead>
               <tr className="border-b border-gray-200">
                 <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[120px]">
-                  Company Total
+                  Company Total — {selectedYear}
                 </th>
                 <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Annual

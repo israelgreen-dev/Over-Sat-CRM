@@ -1218,11 +1218,15 @@ export default function Dashboard() {
                         ? 'Partner View — All Teams'
                         : 'Manager View'}
                   </p>
-                  <h2 className="text-2xl font-bold text-white">
+                  <h2 className="flex items-center gap-3 text-2xl font-bold text-white">
                     {isHoS ? headOfSales : viewAs}
+                    <span className="rounded-full bg-white/15 px-3 py-1 text-sm font-bold text-amber-300">
+                      {selectedYear}
+                    </span>
                   </h2>
                   <p className="mt-0.5 text-sm text-slate-400">
-                    {isFullAccess ? 'Full opportunity visibility' : 'Personal opportunities'}
+                    {isFullAccess ? 'Full opportunity visibility' : 'Personal opportunities'} —
+                    all figures for {selectedYear}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -1284,7 +1288,7 @@ export default function Dashboard() {
                     />
                   </div>
                   <p className="mt-1 text-xs text-slate-300">
-                    Plan vs Actual:{' '}
+                    Plan vs Actual ({selectedYear}):{' '}
                     <span className="font-bold text-white">
                       {Math.round((closedOrders / bannerTarget) * 100)}%
                     </span>{' '}
@@ -1366,7 +1370,8 @@ export default function Dashboard() {
                   {isFullAccess ? 'All Opportunities' : `${viewAs}'s Opportunities`}
                 </h3>
                 <p className="mt-0.5 text-xs text-gray-400">
-                  {allVisibleOpps.length} opportunit{allVisibleOpps.length !== 1 ? 'ies' : 'y'}
+                  {allVisibleOpps.length} opportunit{allVisibleOpps.length !== 1 ? 'ies' : 'y'} ·
+                  across all years — not affected by the year selector
                 </p>
               </div>
               <PipelineTab
