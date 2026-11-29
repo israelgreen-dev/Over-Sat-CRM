@@ -1394,7 +1394,9 @@ export default function Dashboard() {
                 products={products}
                 productTargetRowsByManager={productTargetRowsByManager}
                 onProductTargetRowsByManagerChange={setProductTargetRowsByManager}
-                readOnly={isAdmin && !isHoS}
+                /* Admins, HoS and managers all edit what they can see; the
+                   persona switcher scopes WHICH cards show, not editability. */
+                readOnly={false}
               />
             ))}
 

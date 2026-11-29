@@ -363,6 +363,155 @@ export default function TargetsTab({
         )}
       </div>
 
+      {/* ── Company totals ────────────────────────────────────────────────────── */}
+      {managers.length > 1 && (
+        <div className="rounded-2xl border border-gray-200 bg-slate-50 shadow-sm overflow-x-auto">
+          <table className="min-w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-200">
+                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[120px]">
+                  Company Total
+                </th>
+                <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  Annual
+                </th>
+                {QUARTERS.map((q) => (
+                  <th
+                    key={q}
+                    className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-amber-500"
+                  >
+                    {Q_LABELS[q]} Target
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="font-bold">
+                <td className="px-5 py-3 text-xs uppercase tracking-wider text-gray-500">
+                  All Managers
+                </td>
+                <td className="px-3 py-3 text-center text-gray-900">
+                  {fmtShort(overallTarget)}
+                </td>
+                {QUARTERS.map((q) => (
+                  <td key={q} className="px-3 py-3 text-center text-amber-600">
+                    {fmtShort(overallQ[q])}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* ── Management summary — targets by country / customer / product ─────── */}
+      {overallTarget > 0 && (
+        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          <div className="mb-1 flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+            <h3 className="text-sm font-bold text-gray-900">
+              Management Summary — {selectedYear}
+            </h3>
+          </div>
+          <p className="mb-5 text-xs text-gray-400">
+            Weighted target rollups across all managers. &quot;Unassigned&quot; rows are missing a
+            country or customer — fill them in above for a complete picture.
+          </p>
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+            {(
+              [
+                ['By Country', 'country'],
+                ['By Customer', 'customer'],
+                ['By Product', 'product'],
+              ] as const
+            ).map(([title, key]) => {
+              const rows = aggregateBy(key)
+              const max = Math.max(...rows.map((r) => r.value), 1)
+              return (
+                <div key={key}>
+                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    {title}
+                  </p>
+                  {rows.length === 0 ? (
+                    <p className="text-xs text-gray-300">No target lines yet.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {rows.map((r) => (
+                        <div key={r.label}>
+                          <div className="mb-0.5 flex items-baseline justify-between gap-2">
+                            <span
+                              className={`truncate text-xs font-semibold ${r.label === 'Unassigned' ? 'text-amber-600' : 'text-gray-700'}`}
+                              title={`${r.label} — ${r.managers.join(', ')}`}
+                            >
+                              {r.label === 'Unassigned' ? '⚠ Unassigned' : r.label}
+                            </span>
+                            <span className="shrink-0 text-xs tabular-nums text-gray-500">
+                              <span className="font-bold text-gray-900">
+                                {fmtShort(r.value)}
+                              </span>
+                              <span className="ml-1 text-gray-400">
+                                {Math.round((r.value / overallTarget) * 100)}%
+                              </span>
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                            <div
+                              className={`h-full rounded-full transition-all ${r.label === 'Unassigned' ? 'bg-amber-300' : 'bg-amber-500'}`}
+                              style={{ width: `${(r.value / max) * 100}%` }}
+                            />
+                          </div>
+                          <p className="mt-0.5 truncate text-[10px] text-gray-400">
+                            {r.managers.join(' · ')}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── Report generator ─────────────────────────────────────────────────── */}
+      {overallTarget > 0 && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => setShowReport(true)}
+            className="flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-amber-400"
+          >
+            <svg
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M9 17v-2a2 2 0 012-2h2a2 2 0 012 2v2m-8 4h10a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0014.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
+              />
+            </svg>
+            Generate Management Report
+          </button>
+        </div>
+      )}
+
+      {showReport && (
+        <TargetsReport
+          year={selectedYear}
+          managers={managers}
+          rowsByManager={productTargetRowsByManager}
+          territories={managerTerritories}
+          quartersByManager={Object.fromEntries(
+            managers.map((n) => [n, effectiveQuarters(n)]),
+          )}
+          onClose={() => setShowReport(false)}
+        />
+      )}
+
       {/* ── Per-manager cards ─────────────────────────────────────────────────── */}
       {managers.length === 0 && (
         <div className="rounded-2xl border border-gray-100 bg-white px-5 py-12 text-center text-sm text-gray-400 shadow-sm">
@@ -843,155 +992,6 @@ export default function TargetsTab({
           </div>
         )
       })}
-
-      {/* ── Company totals ────────────────────────────────────────────────────── */}
-      {managers.length > 1 && (
-        <div className="rounded-2xl border border-gray-200 bg-slate-50 shadow-sm overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-200">
-                <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[120px]">
-                  Company Total
-                </th>
-                <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
-                  Annual
-                </th>
-                {QUARTERS.map((q) => (
-                  <th
-                    key={q}
-                    className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-amber-500"
-                  >
-                    {Q_LABELS[q]} Target
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              <tr className="font-bold">
-                <td className="px-5 py-3 text-xs uppercase tracking-wider text-gray-500">
-                  All Managers
-                </td>
-                <td className="px-3 py-3 text-center text-gray-900">
-                  {fmtShort(overallTarget)}
-                </td>
-                {QUARTERS.map((q) => (
-                  <td key={q} className="px-3 py-3 text-center text-amber-600">
-                    {fmtShort(overallQ[q])}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* ── Management summary — targets by country / customer / product ─────── */}
-      {overallTarget > 0 && (
-        <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
-          <div className="mb-1 flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-            <h3 className="text-sm font-bold text-gray-900">
-              Management Summary — {selectedYear}
-            </h3>
-          </div>
-          <p className="mb-5 text-xs text-gray-400">
-            Weighted target rollups across all managers. &quot;Unassigned&quot; rows are missing a
-            country or customer — fill them in above for a complete picture.
-          </p>
-          <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
-            {(
-              [
-                ['By Country', 'country'],
-                ['By Customer', 'customer'],
-                ['By Product', 'product'],
-              ] as const
-            ).map(([title, key]) => {
-              const rows = aggregateBy(key)
-              const max = Math.max(...rows.map((r) => r.value), 1)
-              return (
-                <div key={key}>
-                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-gray-400">
-                    {title}
-                  </p>
-                  {rows.length === 0 ? (
-                    <p className="text-xs text-gray-300">No target lines yet.</p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {rows.map((r) => (
-                        <div key={r.label}>
-                          <div className="mb-0.5 flex items-baseline justify-between gap-2">
-                            <span
-                              className={`truncate text-xs font-semibold ${r.label === 'Unassigned' ? 'text-amber-600' : 'text-gray-700'}`}
-                              title={`${r.label} — ${r.managers.join(', ')}`}
-                            >
-                              {r.label === 'Unassigned' ? '⚠ Unassigned' : r.label}
-                            </span>
-                            <span className="shrink-0 text-xs tabular-nums text-gray-500">
-                              <span className="font-bold text-gray-900">
-                                {fmtShort(r.value)}
-                              </span>
-                              <span className="ml-1 text-gray-400">
-                                {Math.round((r.value / overallTarget) * 100)}%
-                              </span>
-                            </span>
-                          </div>
-                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
-                            <div
-                              className={`h-full rounded-full transition-all ${r.label === 'Unassigned' ? 'bg-amber-300' : 'bg-amber-500'}`}
-                              style={{ width: `${(r.value / max) * 100}%` }}
-                            />
-                          </div>
-                          <p className="mt-0.5 truncate text-[10px] text-gray-400">
-                            {r.managers.join(' · ')}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* ── Report generator ─────────────────────────────────────────────────── */}
-      {overallTarget > 0 && (
-        <div className="flex justify-center">
-          <button
-            onClick={() => setShowReport(true)}
-            className="flex items-center gap-2 rounded-xl bg-amber-500 px-6 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-amber-400"
-          >
-            <svg
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 17v-2a2 2 0 012-2h2a2 2 0 012 2v2m-8 4h10a2 2 0 002-2V7.414a1 1 0 00-.293-.707l-3.414-3.414A1 1 0 0014.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"
-              />
-            </svg>
-            Generate Management Report
-          </button>
-        </div>
-      )}
-
-      {showReport && (
-        <TargetsReport
-          year={selectedYear}
-          managers={managers}
-          rowsByManager={productTargetRowsByManager}
-          territories={managerTerritories}
-          quartersByManager={Object.fromEntries(
-            managers.map((n) => [n, effectiveQuarters(n)]),
-          )}
-          onClose={() => setShowReport(false)}
-        />
-      )}
 
       {/* Legend */}
       {managers.length > 0 && (
