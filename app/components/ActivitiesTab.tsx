@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { NumericInput } from './OpportunitiesTable'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 
 /**
  * ActivitiesTab — the sales team's planned activities & expenses budget,
@@ -122,9 +123,81 @@ export default function ActivitiesTab({
     )
   }
 
+  // ── Excel export: per-person summary + every activity line ───────────────
+  function exportExcel() {
+    const money = (v: number) => ({ v: Math.round(v || 0), s: 'money' as const })
+    const moneyB = (v: number) => ({ v: Math.round(v || 0), s: 'moneyBold' as const })
+    const bold = (v: string) => ({ v, s: 'bold' as const })
+    const catLabel = (k: ActivityRow['category']) =>
+      CATEGORIES.find((c) => c.key === k)?.label ?? k
+
+    const summary: XlsxCell[][] = [
+      ['Team Member', 'Role / Territory', 'Q1 ($)', 'Q2 ($)', 'Q3 ($)', 'Q4 ($)', 'Exhibitions ($)', 'Tours ($)', 'Annual ($)'],
+    ]
+    const tot = { q1: 0, q2: 0, q3: 0, q4: 0, ex: 0, tr: 0, total: 0 }
+    for (const p of persons) {
+      const rows = rowsOf(p.name)
+      const t = sumRows(rows)
+      const ex = sumRows(rows.filter((r) => r.category === 'exhibition')).total
+      const tr = sumRows(rows.filter((r) => r.category === 'tour')).total
+      for (const q of QS) tot[q] += t[q]
+      tot.ex += ex
+      tot.tr += tr
+      tot.total += t.total
+      summary.push([p.name, p.role, money(t.q1), money(t.q2), money(t.q3), money(t.q4), money(ex), money(tr), money(t.total)])
+    }
+    summary.push([
+      bold('TOTAL'),
+      '',
+      moneyB(tot.q1),
+      moneyB(tot.q2),
+      moneyB(tot.q3),
+      moneyB(tot.q4),
+      moneyB(tot.ex),
+      moneyB(tot.tr),
+      moneyB(tot.total),
+    ])
+
+    const lines: XlsxCell[][] = [
+      ['Team Member', 'Role / Territory', 'Category', 'Activity', 'Location / Country', 'Q1 ($)', 'Q2 ($)', 'Q3 ($)', 'Q4 ($)', 'Total ($)'],
+    ]
+    for (const p of persons) {
+      for (const cat of CATEGORIES) {
+        for (const r of rowsOf(p.name).filter((x) => x.category === cat.key)) {
+          lines.push([
+            p.name,
+            p.role,
+            catLabel(r.category),
+            r.name,
+            r.location,
+            money(r.q1),
+            money(r.q2),
+            money(r.q3),
+            money(r.q4),
+            money(rowTotal(r)),
+          ])
+        }
+      }
+    }
+
+    downloadXlsx(`activities-${year}.xlsx`, [
+      {
+        name: `Summary ${year}`,
+        rows: summary,
+        widths: [26, 24, 13, 13, 13, 13, 16, 13, 15],
+      },
+      {
+        name: 'Activities',
+        rows: lines,
+        widths: [22, 22, 30, 34, 24, 12, 12, 12, 12, 13],
+      },
+    ])
+  }
+
   return (
     <div className="space-y-6">
       {/* ── Page header ─────────────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h2 className="text-base font-bold text-gray-900">
           Activities &amp; Expenses — {year}
@@ -134,6 +207,15 @@ export default function ActivitiesTab({
           quarter the activity takes place. Total budget:{' '}
           <span className="font-semibold text-gray-700">{fmt(companyTotal)}</span>
         </p>
+      </div>
+        <button
+          onClick={exportExcel}
+          disabled={persons.length === 0}
+          title="Download the activities summary and all activity lines as an Excel file"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-40"
+        >
+          Export to Excel
+        </button>
       </div>
 
       {/* ── Company summary (full access) ───────────────────────────────────── */}

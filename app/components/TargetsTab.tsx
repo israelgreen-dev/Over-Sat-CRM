@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NumericInput, SearchableSelect } from './OpportunitiesTable'
 import { COUNTRIES } from '@/lib/opportunity'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 
 export type QKey = 'q1' | 'q2' | 'q3' | 'q4'
 // `manual` lists the quarters the user pinned by editing them; the rest
@@ -348,6 +349,124 @@ export default function TargetsTab({
     })).sort((a, b) => b.value - a.value)
   }
 
+  // ── Excel export: company summary + every product line ────────────────────
+  function exportExcel() {
+    const money = (v: number) => ({ v: Math.round(v), s: 'money' as const })
+    const moneyB = (v: number) => ({ v: Math.round(v), s: 'moneyBold' as const })
+    const num = (v: number) => ({ v: Math.round(v * 10) / 10, s: 'number' as const })
+    const numB = (v: number) => ({ v: Math.round(v * 10) / 10, s: 'numberBold' as const })
+    const bold = (v: string) => ({ v, s: 'bold' as const })
+
+    const summary: XlsxCell[][] = [
+      [
+        'Manager',
+        'Territory',
+        'Systems',
+        'Weighted Systems',
+        'Sales Plan ($)',
+        'Weighted Target ($)',
+        'Q1 ($)',
+        'Q2 ($)',
+        'Q3 ($)',
+        'Q4 ($)',
+      ],
+    ]
+    const tot = { units: 0, wUnits: 0, sales: 0, weighted: 0, q1: 0, q2: 0, q3: 0, q4: 0 }
+    for (const name of managers) {
+      const rows = productTargetRowsByManager[name] ?? []
+      const units = rows.reduce((s, r) => s + (r.quantity || 0), 0)
+      const wUnits = rows.reduce((s, r) => s + (r.quantity || 0) * ((r.probability || 0) / 100), 0)
+      const sales = rows.reduce((s, r) => s + r.price * r.quantity, 0)
+      const weighted = annualOf(name)
+      const q = effectiveQuarters(name)
+      tot.units += units
+      tot.wUnits += wUnits
+      tot.sales += sales
+      tot.weighted += weighted
+      for (const k of QUARTERS) tot[k] += q[k]
+      summary.push([
+        name,
+        managerTerritories[name] ?? '',
+        num(units),
+        num(wUnits),
+        money(sales),
+        money(weighted),
+        money(q.q1),
+        money(q.q2),
+        money(q.q3),
+        money(q.q4),
+      ])
+    }
+    summary.push([
+      bold('TOTAL'),
+      '',
+      numB(tot.units),
+      numB(tot.wUnits),
+      moneyB(tot.sales),
+      moneyB(tot.weighted),
+      moneyB(tot.q1),
+      moneyB(tot.q2),
+      moneyB(tot.q3),
+      moneyB(tot.q4),
+    ])
+    if (overallYearlyTarget > 0) {
+      summary.push([])
+      summary.push([bold('Overall Yearly Target (manual)'), '', '', '', '', moneyB(overallYearlyTarget)])
+    }
+    summary.push([bold('Actual Won'), '', '', '', '', moneyB(actualWon)])
+
+    const lines: XlsxCell[][] = [
+      [
+        'Manager',
+        'Territory',
+        'Product',
+        'Description',
+        'Customer',
+        'Country',
+        'Quarter',
+        'Unit Price ($)',
+        'Quantity',
+        'Probability',
+        'Sales ($)',
+        'Weighted ($)',
+        'Weighted Systems',
+      ],
+    ]
+    for (const name of managers) {
+      for (const r of productTargetRowsByManager[name] ?? []) {
+        const p = (r.probability || 0) / 100
+        lines.push([
+          name,
+          managerTerritories[name] ?? '',
+          r.product,
+          r.description ?? '',
+          r.customer ?? '',
+          r.country ?? '',
+          r.quarter ?? '',
+          money(r.price),
+          r.quantity,
+          { v: p, s: 'percent' },
+          money(r.price * r.quantity),
+          money(r.price * r.quantity * p),
+          num((r.quantity || 0) * p),
+        ])
+      }
+    }
+
+    downloadXlsx(`targets-${selectedYear}.xlsx`, [
+      {
+        name: `Summary ${selectedYear}`,
+        rows: summary,
+        widths: [28, 18, 10, 17, 16, 19, 13, 13, 13, 13],
+      },
+      {
+        name: 'Product Lines',
+        rows: lines,
+        widths: [20, 16, 22, 30, 22, 16, 9, 14, 10, 12, 14, 14, 17],
+      },
+    ])
+  }
+
   return (
     <div className="space-y-6">
       {/* ── Page header ──────────────────────────────────────────────────────── */}
@@ -360,6 +479,14 @@ export default function TargetsTab({
             &nbsp;·&nbsp; Each manager&apos;s target is derived from their product forecast.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={exportExcel}
+          title="Download the targets summary and all product lines as an Excel file"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100"
+        >
+          Export to Excel
+        </button>
         {otherYears.length > 0 && !readOnly && allowCopy && (
           <div className="flex items-center gap-2">
             <select
@@ -393,6 +520,7 @@ export default function TargetsTab({
             View only
           </span>
         )}
+        </div>
       </div>
 
       {/* ── Plan vs Actual ────────────────────────────────────────────────────── */}
