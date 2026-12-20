@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { notifyEvent } from '@/lib/notify'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 import { SearchableSelect, formatTimestamp } from './OpportunitiesTable'
 import FollowUpField, {
   FollowUpCell,
@@ -679,6 +680,58 @@ export default function LeadsTab({
   const inputCls =
     'w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors'
 
+  // ── Excel export: the leads currently shown (filters + sort applied) ──────
+  function exportExcel() {
+    const day = (v: string | null | undefined) => (v ? String(v).slice(0, 10) : '')
+    const rows: XlsxCell[][] = [
+      [
+        'Account',
+        'Contact',
+        'Title',
+        'Email',
+        'Phone',
+        'LinkedIn',
+        'Website',
+        'Country',
+        'Owner',
+        'Status',
+        'Priority',
+        'Source',
+        'Type',
+        'Follow-up',
+        'Latest Note',
+        'Created',
+        'Updated',
+      ],
+      ...sorted.map((l) => [
+        l.account,
+        l.contact_name,
+        l.contact_title,
+        l.contact_email,
+        l.contact_phone,
+        l.contact_linkedin,
+        l.website,
+        l.country,
+        l.owner,
+        l.status ?? 'New',
+        l.priority,
+        l.source,
+        l.opportunity_type,
+        day(l.follow_up_at),
+        notePreview(l),
+        day(l.created_at),
+        day(l.updated_at),
+      ]),
+    ]
+    downloadXlsx(`leads-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      {
+        name: 'Leads',
+        rows,
+        widths: [26, 20, 18, 26, 16, 26, 22, 14, 16, 11, 10, 14, 14, 11, 50, 11, 11],
+      },
+    ])
+  }
+
   return (
     // Same white card frame as the Opportunities tab.
     <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -691,6 +744,15 @@ export default function LeadsTab({
             to an opportunity.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={exportExcel}
+          disabled={sorted.length === 0}
+          title="Download the leads shown below (current filters) as an Excel file"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-40"
+        >
+          Export to Excel
+        </button>
         {!readOnly && (
           <button
             onClick={openNew}
@@ -708,6 +770,7 @@ export default function LeadsTab({
             New Lead
           </button>
         )}
+        </div>
       </div>
 
       {/* ── Manager quick filter (full-access views) ─────────────────────── */}

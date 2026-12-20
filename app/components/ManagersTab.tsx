@@ -9,6 +9,7 @@ const MANAGER_TARGETS: Record<string, number> = {}
 const MANAGER_COLORS: Record<string, string> = {}
 import ManagerDocuments from './ManagerDocuments'
 import { toUSD, fmtUSD } from '@/lib/currency'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 
 const MANAGERS = Object.keys(MANAGER_TARGETS)
 
@@ -101,16 +102,95 @@ export default function ManagersTab({
     )
   }
 
+  // ── Excel export: one summary row per manager + their opportunities ──────
+  function exportExcel() {
+    const money = (v: number) => ({ v: Math.round(v), s: 'money' as const })
+    const moneyB = (v: number) => ({ v: Math.round(v), s: 'moneyBold' as const })
+    const bold = (v: string) => ({ v, s: 'bold' as const })
+    const summary: XlsxCell[][] = [
+      ['Manager', 'Target ($)', 'Won ($)', 'Achievement', 'Open Pipeline ($)', 'Forecast ($)', 'Opportunities', 'Active Leads'],
+    ]
+    const tot = { target: 0, closed: 0, open: 0, forecast: 0, count: 0, leads: 0 }
+    for (const m of managers) {
+      tot.target += m.target
+      tot.closed += m.closed
+      tot.open += m.open
+      tot.forecast += m.forecast
+      tot.count += m.count
+      tot.leads += m.activeLeads
+      summary.push([
+        m.name,
+        money(m.target),
+        money(m.closed),
+        m.target > 0 ? { v: m.closed / m.target, s: 'percent' } : null,
+        money(m.open),
+        money(m.forecast),
+        m.count,
+        m.activeLeads,
+      ])
+    }
+    summary.push([
+      bold('TOTAL'),
+      moneyB(tot.target),
+      moneyB(tot.closed),
+      tot.target > 0 ? { v: tot.closed / tot.target, s: 'percent' } : null,
+      moneyB(tot.open),
+      moneyB(tot.forecast),
+      { v: tot.count, s: 'numberBold' },
+      { v: tot.leads, s: 'numberBold' },
+    ])
+
+    const opps: XlsxCell[][] = [
+      ['Manager', 'Opportunity', 'Account', 'Stage', 'Status', 'Country', 'Close Date', 'Currency', 'Value', 'Value (USD)', 'Win Value'],
+    ]
+    for (const name of managerNames) {
+      for (const o of opportunities.filter(
+        (x) => (x.owner as string)?.toLowerCase() === name.toLowerCase(),
+      )) {
+        opps.push([
+          name,
+          o.name,
+          o.customer_name,
+          o.stage,
+          (o.status as string) ?? '',
+          (o.country as string) ?? '',
+          o.close_date ? String(o.close_date).slice(0, 10) : '',
+          o.currency ?? 'USD',
+          o.value ?? null,
+          o.value != null ? money(toUSD(o.value, o.currency)) : null,
+          o.final_win_value ?? null,
+        ])
+      }
+    }
+
+    downloadXlsx(`sales-managers-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      { name: 'Managers', rows: summary, widths: [24, 14, 14, 13, 17, 14, 14, 13] },
+      { name: 'Opportunities', rows: opps, widths: [20, 30, 24, 12, 12, 14, 11, 9, 13, 13, 13] },
+    ])
+  }
+
   return (
-    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-      {managers.map((m) => (
-        <ManagerCard
-          key={m.name}
-          m={m}
-          color={managerColors[m.name] ?? '#94a3b8'}
-          onClick={() => setSelected(m.name)}
-        />
-      ))}
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <button
+          onClick={exportExcel}
+          disabled={managers.length === 0}
+          title="Download the managers summary and their opportunities as an Excel file"
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-40"
+        >
+          Export to Excel
+        </button>
+      </div>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        {managers.map((m) => (
+          <ManagerCard
+            key={m.name}
+            m={m}
+            color={managerColors[m.name] ?? '#94a3b8'}
+            onClick={() => setSelected(m.name)}
+          />
+        ))}
+      </div>
     </div>
   )
 }

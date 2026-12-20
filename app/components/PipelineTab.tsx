@@ -9,7 +9,8 @@ import {
   weightedValue,
   getProductLines,
 } from '@/lib/opportunity'
-import { fmtUSD } from '@/lib/currency'
+import { fmtUSD, toUSD } from '@/lib/currency'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 import { supabase } from '@/lib/supabase'
 import { notifyEvent } from '@/lib/notify'
 
@@ -272,6 +273,96 @@ export default function PipelineTab({
     displayedRows = sortRows(displayedRows, sortKey, sortDir, col?.numeric ?? false)
   }
 
+  // ── Excel export: the opportunities currently shown + their product lines ─
+  function exportExcel() {
+    const money = (v: number) => ({ v: Math.round(v), s: 'money' as const })
+    const day = (v: unknown) => (v ? String(v).slice(0, 10) : '')
+    const opps: XlsxCell[][] = [
+      [
+        'Opportunity',
+        'Account',
+        'Owner',
+        'Stage',
+        'Status',
+        'Type',
+        'Products',
+        'Country',
+        'Close Date',
+        'Currency',
+        'Value',
+        'Value (USD)',
+        'Probability',
+        'Weighted (USD)',
+        'Win Value',
+        'Loss Reason',
+        'Loss Description',
+        'Follow-up',
+        'Source',
+        'Priority',
+        'Website',
+        'Last Updated',
+      ],
+    ]
+    const lines: XlsxCell[][] = [
+      ['Opportunity', 'Account', 'Owner', 'Stage', 'Product', 'Quantity', 'Unit Price', 'Line Total', 'Currency', 'Line Total (USD)'],
+    ]
+    for (const o of displayedRows) {
+      const prob = effectiveProbability(o, probabilityDefaults)
+      const pl = getProductLines(o)
+      opps.push([
+        o.name,
+        o.customer_name,
+        (o.owner as string) ?? '',
+        o.stage,
+        (o.status as string) ?? '',
+        o.opportunity_type ?? '',
+        pl.map((l) => (l.quantity > 1 ? `${l.product} ×${l.quantity}` : l.product)).join(', '),
+        (o.country as string) ?? '',
+        day(o.close_date),
+        o.currency ?? 'USD',
+        o.value ?? null,
+        o.value != null ? money(toUSD(o.value, o.currency)) : null,
+        { v: prob / 100, s: 'percent' },
+        money(toUSD(weightedValue(o, probabilityDefaults), o.currency)),
+        o.final_win_value ?? null,
+        o.loss_reason ?? '',
+        o.loss_description ?? '',
+        day(o.follow_up_at),
+        o.source ?? '',
+        o.priority ?? '',
+        o.website ?? '',
+        day(o.updated_at ?? o.created_at),
+      ])
+      for (const l of pl) {
+        const t = (l.price || 0) * (l.quantity || 0)
+        lines.push([
+          o.name,
+          o.customer_name,
+          (o.owner as string) ?? '',
+          o.stage,
+          l.product,
+          l.quantity,
+          l.price,
+          t,
+          o.currency ?? 'USD',
+          money(toUSD(t, o.currency)),
+        ])
+      }
+    }
+    downloadXlsx(`opportunities-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      {
+        name: 'Opportunities',
+        rows: opps,
+        widths: [30, 24, 16, 12, 12, 14, 34, 14, 11, 9, 13, 13, 11, 14, 13, 18, 30, 11, 14, 10, 22, 12],
+      },
+      {
+        name: 'Product Lines',
+        rows: lines,
+        widths: [30, 24, 16, 12, 24, 10, 12, 13, 9, 15],
+      },
+    ])
+  }
+
   function handleSaved(updated: Opportunity) {
     setSelected(updated)
     onOppUpdated?.(updated)
@@ -449,6 +540,14 @@ export default function PipelineTab({
             {displayedRows.length} / {opportunities.length}
           </span>
         )}
+        <button
+          onClick={exportExcel}
+          disabled={displayedRows.length === 0}
+          title="Download the opportunities shown below (current filters) as an Excel file"
+          className="shrink-0 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-40"
+        >
+          Export to Excel
+        </button>
       </div>
 
       {/* ── Dropdown filters ─────────────────────────────────────────────── */}

@@ -12,6 +12,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { toUSD } from '@/lib/currency'
+import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
 import {
   type Opportunity,
   effectiveProbability,
@@ -260,45 +261,45 @@ function ProjectionTab({
     rows.reduce((s, r) => s + r.perQuarter[i], 0),
   )
 
-  // ── CSV report export ─────────────────────────────────────────────────────
-  function exportProjectionCSV() {
-    const headers = [
-      'Opportunity',
-      'Account',
-      'Manager',
-      'Stage',
-      'Probability %',
-      ...visibleQuarters,
-      'Total',
+  // ── Excel report export ───────────────────────────────────────────────────
+  function exportProjectionExcel() {
+    const money = (v: number) => ({ v: Math.round(v), s: 'money' as const })
+    const moneyB = (v: number) => ({ v: Math.round(v), s: 'moneyBold' as const })
+    const bold = (v: string) => ({ v, s: 'bold' as const })
+
+    const deals: XlsxCell[][] = [
+      ['Opportunity', 'Account', 'Manager', 'Stage', 'Probability', ...visibleQuarters.map((q) => `${q} ($)`), 'Total ($)', 'Weighted ($)'],
+      ...rows.map(({ opp, perQuarter, total, prob }) => [
+        opp.name ?? '',
+        (opp.customer_name as string) ?? '',
+        (opp.owner as string) ?? '',
+        opp.stage ?? '',
+        { v: prob / 100, s: 'percent' as const },
+        ...perQuarter.map(money),
+        money(total),
+        money((total * prob) / 100),
+      ]),
+      [bold('TOTAL'), '', '', '', '', ...quarterTotals.map(moneyB), moneyB(grandTotal), moneyB(weightedTotal)],
     ]
-    const lines = rows.map(({ opp, perQuarter, total, prob }) => [
-      opp.name ?? '',
-      (opp.customer_name as string) ?? '',
-      (opp.owner as string) ?? '',
-      opp.stage ?? '',
-      prob,
-      ...perQuarter.map((v) => Math.round(v)),
-      Math.round(total),
+
+    const byManager: XlsxCell[][] = [
+      ['Manager', 'Deals', ...visibleQuarters.map((q) => `${q} ($)`), 'Total ($)'],
+      ...managerRows.map((m) => [m.name, m.deals, ...m.perQuarter.map(money), money(m.total)]),
+      [bold('TOTAL'), { v: rows.length, s: 'numberBold' as const }, ...quarterTotals.map(moneyB), moneyB(grandTotal)],
+    ]
+
+    downloadXlsx(`sales-projection-${new Date().toISOString().slice(0, 10)}.xlsx`, [
+      {
+        name: 'Projection',
+        rows: deals,
+        widths: [30, 24, 16, 12, 11, ...visibleQuarters.map(() => 13), 14, 14],
+      },
+      {
+        name: 'By Manager',
+        rows: byManager,
+        widths: [22, 8, ...visibleQuarters.map(() => 13), 14],
+      },
     ])
-    const totalsRow = [
-      'Total',
-      '',
-      '',
-      '',
-      '',
-      ...quarterTotals.map((v) => Math.round(v)),
-      Math.round(grandTotal),
-    ]
-    const csv = [headers, ...lines, totalsRow]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
-      .join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `sales-projection-${new Date().toISOString().slice(0, 10)}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   return (
@@ -310,12 +311,12 @@ function ProjectionTab({
           </h2>
           <p className="mt-0.5 text-sm text-gray-400">
             Planned income per quarter, from the &quot;Planned Income by Quarter&quot; breakdown
-            on each opportunity. Lost deals are excluded. Print (header button) or export CSV
-            for a report.
+            on each opportunity. Lost deals are excluded. Print (header button) or export to
+            Excel for a report.
           </p>
         </div>
         <button
-          onClick={exportProjectionCSV}
+          onClick={exportProjectionExcel}
           disabled={rows.length === 0}
           className="no-print flex items-center gap-1.5 rounded-lg bg-slate-800 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
         >
@@ -332,7 +333,7 @@ function ProjectionTab({
               d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
             />
           </svg>
-          Export Report (CSV)
+          Export to Excel
         </button>
       </div>
 
