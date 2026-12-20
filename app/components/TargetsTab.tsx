@@ -291,6 +291,22 @@ export default function TargetsTab({
     { q1: 0, q2: 0, q3: 0, q4: 0 },
   )
 
+  // Systems (units) across all managers: total planned, and weighted by each
+  // line's probability (quantity × probability).
+  const overallSystems = managers.reduce(
+    (acc, name) => {
+      for (const r of productTargetRowsByManager[name] ?? []) {
+        const qty = r.quantity || 0
+        acc.total += qty
+        acc.weighted += qty * ((r.probability || 0) / 100)
+      }
+      return acc
+    },
+    { total: 0, weighted: 0 },
+  )
+  const fmtUnits = (n: number) =>
+    new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(n)
+
   // ── Management rollups: weighted target by country / customer / product ──
   function aggregateBy(key: 'country' | 'customer' | 'product') {
     const map = new Map<string, { value: number; managers: Set<string> }>()
@@ -520,6 +536,15 @@ export default function TargetsTab({
                 <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
                   Annual
                 </th>
+                <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  Systems
+                </th>
+                <th
+                  className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wider text-gray-500"
+                  title="Σ quantity × probability"
+                >
+                  Weighted Systems
+                </th>
                 {QUARTERS.map((q) => (
                   <th
                     key={q}
@@ -537,6 +562,12 @@ export default function TargetsTab({
                 </td>
                 <td className="px-3 py-3 text-center text-gray-900">
                   {fmtShort(overallTarget)}
+                </td>
+                <td className="px-3 py-3 text-center text-gray-900 tabular-nums">
+                  {fmtUnits(overallSystems.total)}
+                </td>
+                <td className="px-3 py-3 text-center text-gray-900 tabular-nums">
+                  {fmtUnits(overallSystems.weighted)}
                 </td>
                 {QUARTERS.map((q) => (
                   <td key={q} className="px-3 py-3 text-center text-amber-600">

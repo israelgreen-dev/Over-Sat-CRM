@@ -52,6 +52,8 @@ export const NOTIFY_ROLE_LABELS: Record<NotifyRole, string> = {
  *  - remindDaysBefore: start reminding this many days ahead (0 = due date).
  *  - overdueDaily: keep emailing every day while overdue; off = remind only
  *    until the due date passes.
+ *  - sendDays: weekdays the reminder emails go out (0 = Sunday … 6 = Saturday,
+ *    Israel time). Empty = no reminder emails.
  */
 export type FollowUpSettings = {
   owners: boolean
@@ -59,7 +61,11 @@ export type FollowUpSettings = {
   head_of_sales: boolean
   remindDaysBefore: number
   overdueDaily: boolean
+  sendDays: number[]
 }
+
+export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+export const ALL_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6]
 
 export const DEFAULT_FOLLOW_UP_SETTINGS: FollowUpSettings = {
   // Matches the behavior before this was configurable.
@@ -68,6 +74,7 @@ export const DEFAULT_FOLLOW_UP_SETTINGS: FollowUpSettings = {
   head_of_sales: false,
   remindDaysBefore: 0,
   overdueDaily: true,
+  sendDays: [...ALL_WEEKDAYS],
 }
 
 /** What's stored in crm_settings.notification_settings. */
@@ -97,6 +104,10 @@ export function normalizeNotificationConfig(raw: unknown): NotificationConfig {
     ...DEFAULT_FOLLOW_UP_SETTINGS,
     ...((r.followUps as Partial<FollowUpSettings>) ?? {}),
   }
+  // Saved before sendDays existed → every day (the earlier behavior).
+  followUps.sendDays = Array.isArray(followUps.sendDays)
+    ? ALL_WEEKDAYS.filter((d) => followUps.sendDays.includes(d))
+    : [...ALL_WEEKDAYS]
   // Legacy flat shape ({ enabled, mode, events }) applies to both roles.
   if ('enabled' in r && !('admin' in r)) {
     const flat = { ...DEFAULT_ROLE_SETTINGS, ...(r as Partial<NotificationSettings>) }

@@ -175,13 +175,38 @@ export async function GET(req: NextRequest) {
   // Owners get their own due list; Admin / Head of Sales can additionally
   // receive a team-wide summary. Window and overdue behavior come from the
   // stored followUps settings.
+  // Only on the weekdays selected in Settings (Israel time). Manual admin
+  // runs skip the weekday check, like the digests above.
   const fu = config.followUps
-  results.follow_up_reminders =
-    fu.owners || fu.admin || fu.head_of_sales
-      ? await sendFollowUpReminders(sb, now, fu)
-      : 'disabled'
+  results.follow_up_reminders = !(fu.owners || fu.admin || fu.head_of_sales)
+    ? 'disabled'
+    : cronOk && !fu.sendDays.includes(israelWeekday(now))
+      ? 'not-a-send-day'
+      : await sendFollowUpReminders(sb, now, fu)
 
   return NextResponse.json({ results })
+}
+
+/** 0 = Sunday … 6 = Saturday, in Israel time. */
+function israelWeekday(d: Date): number {
+  const wd = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jerusalem', weekday: 'short' })
+    .format(d)
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd)
+}
+
+/**
+ * Earliest due date to include when overdue reminders are off: the day after
+ * the previous send day, so items that fell due on skipped days (e.g. over
+ * the weekend) still get one reminder on the next send day.
+ */
+function firstUncoveredISO(now: Date, sendDays: number[]): string {
+  const d = new Date(now)
+  for (let i = 1; i <= 7; i++) {
+    d.setUTCDate(d.getUTCDate() - 1)
+    if (sendDays.includes(israelWeekday(d))) break
+  }
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
 }
 
 const esc = (s: unknown) =>
@@ -209,8 +234,9 @@ async function sendFollowUpReminders(
     .lte('follow_up_at', maxISO)
     .limit(500)
   if (!fu.overdueDaily) {
-    leadsQuery = leadsQuery.gte('follow_up_at', todayISO)
-    oppsQuery = oppsQuery.gte('follow_up_at', todayISO)
+    const fromISO = fu.sendDays.length ? firstUncoveredISO(now, fu.sendDays) : todayISO
+    leadsQuery = leadsQuery.gte('follow_up_at', fromISO < todayISO ? fromISO : todayISO)
+    oppsQuery = oppsQuery.gte('follow_up_at', fromISO < todayISO ? fromISO : todayISO)
   }
   const [dueLeads, dueOpps] = await Promise.all([leadsQuery, oppsQuery])
   // Migration 017 not applied yet → the column doesn't exist; stay dormant.

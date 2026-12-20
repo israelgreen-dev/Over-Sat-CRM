@@ -13,6 +13,7 @@ import {
   type NotifyRole,
   type NotificationEvent,
   type FollowUpSettings,
+  WEEKDAY_LABELS,
 } from '@/lib/notification-types'
 
 const PROBABILITY_STAGES = ['Discovery', 'Proposal', 'Negotiation', 'Win', 'Loss']
@@ -696,8 +697,8 @@ function FollowUpReminderPanel({
         <h4 className="text-sm font-bold text-gray-900">Follow-up Reminders</h4>
       </div>
       <p className="mb-3 text-xs text-gray-400">
-        Daily emails about leads and opportunities whose follow-up date is due. Sent each
-        morning (06:00 UTC); recipients derive from user accounts.
+        Emails about leads and opportunities whose follow-up date is due. Sent at 08:00
+        Israel time on the days selected below; recipients derive from user accounts.
       </p>
 
       <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
@@ -742,8 +743,60 @@ function FollowUpReminderPanel({
             onChange={() => onChange({ ...settings, overdueDaily: !settings.overdueDaily })}
             className="h-4 w-4 rounded border-gray-300 text-rose-500 focus:ring-rose-400"
           />
-          Keep reminding daily while overdue
+          Keep reminding while overdue (on each send day)
         </label>
+      </div>
+
+      <div className="mt-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-gray-700">Send on</span>
+          {WEEKDAY_LABELS.map((label, day) => {
+            const on = (settings.sendDays ?? []).includes(day)
+            return (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  onChange({
+                    ...settings,
+                    sendDays: on
+                      ? settings.sendDays.filter((d) => d !== day)
+                      : [...settings.sendDays, day].sort((a, b) => a - b),
+                  })
+                }
+                className={`w-11 rounded-full border py-1 text-xs font-semibold transition-colors ${
+                  on
+                    ? 'border-amber-400 bg-amber-50 text-amber-700'
+                    : 'border-gray-200 bg-white text-gray-400 hover:bg-gray-50'
+                }`}
+              >
+                {label}
+              </button>
+            )
+          })}
+          <span className="ml-1 flex gap-1">
+            <button
+              type="button"
+              onClick={() => onChange({ ...settings, sendDays: [0, 1, 2, 3, 4] })}
+              className="rounded-full px-2 py-1 text-[11px] font-medium text-gray-500 hover:bg-gray-100"
+            >
+              Sun–Thu
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange({ ...settings, sendDays: [0, 1, 2, 3, 4, 5, 6] })}
+              className="rounded-full px-2 py-1 text-[11px] font-medium text-gray-500 hover:bg-gray-100"
+            >
+              Every day
+            </button>
+          </span>
+        </div>
+        <p className="mt-1 text-[11px] text-gray-400">
+          {(settings.sendDays ?? []).length === 0
+            ? '⚠ No days selected — no reminder emails will be sent.'
+            : 'Follow-ups that fall due on a day off are included in the next send day’s email.'}
+        </p>
       </div>
     </div>
   )
