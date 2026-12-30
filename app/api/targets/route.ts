@@ -21,13 +21,22 @@ const MAX_ROWS_PER_YEAR = 200
 function sanitizeRows(raw: unknown): ProductTargetRow[] | null {
   if (!Array.isArray(raw) || raw.length > MAX_ROWS_PER_YEAR) return null
   const QS = ['', 'Q1', 'Q2', 'Q3', 'Q4']
+  const unitNum = (v: unknown) => Math.min(100000, Math.max(0, Math.round(Number(v) || 0)))
   return raw.map((r) => {
     const o = (r ?? {}) as Record<string, unknown>
+    // Units per quarter (sales-plan layout); when present, quantity = their sum.
+    const u = o.units && typeof o.units === 'object' ? (o.units as Record<string, unknown>) : null
+    const units = u
+      ? { q1: unitNum(u.q1), q2: unitNum(u.q2), q3: unitNum(u.q3), q4: unitNum(u.q4) }
+      : undefined
     return {
       id: String(o.id ?? Math.random().toString(36).slice(2)).slice(0, 40),
       product: String(o.product ?? '').slice(0, 200),
       price: Math.max(0, Number(o.price) || 0),
-      quantity: Math.max(0, Number(o.quantity) || 0),
+      quantity: units
+        ? units.q1 + units.q2 + units.q3 + units.q4
+        : Math.max(0, Number(o.quantity) || 0),
+      ...(units ? { units } : {}),
       probability: Math.min(100, Math.max(0, Number(o.probability) || 0)),
       description: String(o.description ?? '').slice(0, 500),
       customer: String(o.customer ?? '').slice(0, 200),

@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { NumericInput, SearchableSelect } from './OpportunitiesTable'
-import { COUNTRIES } from '@/lib/opportunity'
+import { NumericInput } from './OpportunitiesTable'
 import { downloadXlsx, type XlsxCell } from '@/lib/xlsx'
+import { unitsOf, unitsLabel, type QUnits } from '@/lib/target-plan'
+import TargetsPlanTable from './TargetsPlanTable'
 
 export type QKey = 'q1' | 'q2' | 'q3' | 'q4'
 // `manual` lists the quarters the user pinned by editing them; the rest
@@ -24,6 +25,8 @@ export type ProductTargetRow = {
   /** Which quarter the sale is planned for ('' = unassigned). When any line
    *  has a quarter, the manager's quarterly split derives from the lines. */
   quarter?: '' | 'Q1' | 'Q2' | 'Q3' | 'Q4'
+  /** Units planned per quarter (sales-plan layout). quantity = their sum. */
+  units?: QUnits
 }
 
 const fmt = (n: number) =>
@@ -42,24 +45,8 @@ const ALL_Q: QKey[] = ['q1', 'q2', 'q3', 'q4']
 const QUARTERS: QKey[] = ALL_Q
 const Q_LABELS: Record<QKey, string> = { q1: 'Q1', q2: 'Q2', q3: 'Q3', q4: 'Q4' }
 
-const inputCls =
-  'w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-center font-medium text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors'
 const qInputCls =
   'w-full rounded-lg border border-amber-100 bg-amber-50 px-2 py-1.5 text-sm text-center font-medium text-gray-900 focus:border-amber-400 focus:bg-white focus:outline-none transition-colors'
-
-function newRow(): ProductTargetRow {
-  return {
-    id: Math.random().toString(36).slice(2),
-    product: '',
-    price: 0,
-    quantity: 1,
-    probability: 100,
-    description: '',
-    customer: '',
-    country: '',
-    quarter: '',
-  }
-}
 
 function computeWeighted(rows: ProductTargetRow[]) {
   return rows.reduce((s, r) => s + r.price * r.quantity * (r.probability / 100), 0)
@@ -128,40 +115,6 @@ export default function TargetsTab({
     onManagerTargetsChange({ ...managerTargets, [name]: newTarget })
   }
 
-  function updateRow(
-    name: string,
-    id: string,
-    field: keyof ProductTargetRow,
-    value: string | number,
-  ) {
-    const rows = productTargetRowsByManager[name] ?? []
-    handleManagerRows(
-      name,
-      rows.map((r) => (r.id === id ? { ...r, [field]: value } : r)),
-    )
-  }
-
-  function addRow(name: string) {
-    handleManagerRows(name, [...(productTargetRowsByManager[name] ?? []), newRow()])
-  }
-
-  // One-click copy of a row (fresh id) — the fastest way to fill similar lines.
-  function duplicateRow(name: string, id: string) {
-    const rows = productTargetRowsByManager[name] ?? []
-    const src = rows.find((r) => r.id === id)
-    if (!src) return
-    const copy = { ...src, id: Math.random().toString(36).slice(2) }
-    const idx = rows.findIndex((r) => r.id === id)
-    handleManagerRows(name, [...rows.slice(0, idx + 1), copy, ...rows.slice(idx + 1)])
-  }
-
-  function deleteRow(name: string, id: string) {
-    handleManagerRows(
-      name,
-      (productTargetRowsByManager[name] ?? []).filter((r) => r.id !== id),
-    )
-  }
-
   const annualOf = (name: string) =>
     Math.round(computeWeighted(productTargetRowsByManager[name] ?? []))
 
@@ -196,20 +149,22 @@ export default function TargetsTab({
     return { ...out, manual: pins }
   }
 
-  // When any of a manager's lines carries a quarter, the split derives from
-  // the lines themselves (like the planning sheet): each assigned quarter sums
-  // its lines' expected revenue; lines without a quarter spread evenly.
+  // When any of a manager's lines is assigned to quarters (units per quarter,
+  // or the older single Quarter), the split derives from the lines: each
+  // quarter sums price × units × probability; unassigned lines spread evenly.
   function rowDrivenQuarters(name: string): QuarterlyData | null {
     const rows = productTargetRowsByManager[name] ?? []
-    if (!rows.some((r) => r.quarter)) return null
+    if (!rows.some((r) => unitsOf(r) !== null)) return null
     const out: Record<QKey, number> = { q1: 0, q2: 0, q3: 0, q4: 0 }
     let unassigned = 0
     for (const r of rows) {
-      const w = r.price * r.quantity * (r.probability / 100)
-      if (w <= 0) continue
-      const k = (r.quarter ?? '').toLowerCase() as QKey | ''
-      if (k && ALL_Q.includes(k as QKey)) out[k as QKey] += w
-      else unassigned += w
+      const p = r.probability / 100
+      const u = unitsOf(r)
+      if (u) {
+        for (const k of ALL_Q) out[k] += r.price * u[k] * p
+      } else {
+        unassigned += r.price * r.quantity * p
+      }
     }
     const spread = unassigned / 4
     const vals = ALL_Q.map((k) => Math.round(out[k] + spread))
@@ -423,7 +378,10 @@ export default function TargetsTab({
         'Description',
         'Customer',
         'Country',
-        'Quarter',
+        'Q1 Units',
+        'Q2 Units',
+        'Q3 Units',
+        'Q4 Units',
         'Unit Price ($)',
         'Quantity',
         'Probability',
@@ -442,7 +400,10 @@ export default function TargetsTab({
           r.description ?? '',
           r.customer ?? '',
           r.country ?? '',
-          r.quarter ?? '',
+          ...(['q1', 'q2', 'q3', 'q4'] as const).map((k) => {
+            const u = unitsOf(r)
+            return u && u[k] > 0 ? u[k] : null
+          }),
           money(r.price),
           r.quantity,
           { v: p, s: 'percent' },
@@ -462,7 +423,7 @@ export default function TargetsTab({
       {
         name: 'Product Lines',
         rows: lines,
-        widths: [20, 16, 22, 30, 22, 16, 9, 14, 10, 12, 14, 14, 17],
+        widths: [20, 16, 22, 30, 22, 16, 9, 9, 9, 9, 14, 10, 12, 14, 14, 17],
       },
     ])
   }
@@ -882,7 +843,6 @@ export default function TargetsTab({
       {shownManagers.map((name) => {
         const rows = productTargetRowsByManager[name] ?? []
         const annualTarget = Math.round(computeWeighted(rows))
-        const totalPrice = rows.reduce((s, r) => s + r.price * r.quantity, 0)
         const qt = effectiveQuarters(name)
         const qSum = QUARTERS.reduce((s, q) => s + qt[q], 0)
         // Lines with quarters drive the split; manual editing is then off.
@@ -908,285 +868,14 @@ export default function TargetsTab({
               </span>
             </div>
 
-            {/* Product forecast table */}
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-50 bg-white">
-                    <th className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
-                      Country
-                    </th>
-                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[160px]">
-                      Customer
-                    </th>
-                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[150px]">
-                      Product
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-amber-500 min-w-[85px]">
-                      Quarter
-                    </th>
-                    <th className="px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 min-w-[140px]">
-                      Description
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-gray-500 min-w-[120px]">
-                      Unit Price ($)
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-gray-500 min-w-[72px]">
-                      Qty
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-blue-500 min-w-[110px]">
-                      Total Price ($)
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-purple-500 min-w-[110px]">
-                      Probability
-                    </th>
-                    <th className="px-3 py-2.5 text-center text-xs font-semibold uppercase tracking-wider text-emerald-600 min-w-[120px]">
-                      Weighted Price ($)
-                    </th>
-                    <th className="w-9" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {rows.map((row, idx) => {
-                    const tp = row.price * row.quantity
-                    const wp = tp * (row.probability / 100)
-                    return (
-                      <tr key={row.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/40'}>
-                        <td className="px-4 py-2">
-                          {readOnly ? (
-                            <span className="text-sm text-gray-700">{row.country || '—'}</span>
-                          ) : (
-                            <SearchableSelect
-                              value={row.country ?? ''}
-                              onChange={(v) => updateRow(name, row.id, 'country', v)}
-                              options={COUNTRIES}
-                              placeholder="Country…"
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="text-sm text-gray-700">{row.customer || '—'}</span>
-                          ) : (
-                            <input
-                              type="text"
-                              value={row.customer ?? ''}
-                              onChange={(e) =>
-                                updateRow(name, row.id, 'customer', e.target.value)
-                              }
-                              placeholder="Customer…"
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="text-sm text-gray-700">{row.product || '—'}</span>
-                          ) : (
-                            <select
-                              value={row.product}
-                              onChange={(e) =>
-                                updateRow(name, row.id, 'product', e.target.value)
-                              }
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            >
-                              <option value="">Select product…</option>
-                              {products.map((p) => (
-                                <option key={p} value={p}>
-                                  {p}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="block text-center text-sm font-semibold text-amber-700">
-                              {row.quarter || '—'}
-                            </span>
-                          ) : (
-                            <select
-                              value={row.quarter ?? ''}
-                              onChange={(e) =>
-                                updateRow(name, row.id, 'quarter', e.target.value)
-                              }
-                              className="w-full rounded-lg border border-amber-100 bg-amber-50 px-2 py-1.5 text-center text-sm font-medium text-gray-900 focus:border-amber-400 focus:bg-white focus:outline-none transition-colors"
-                            >
-                              <option value="">—</option>
-                              {(['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => (
-                                <option key={q} value={q}>
-                                  {q}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="text-sm text-gray-600">
-                              {row.description || '—'}
-                            </span>
-                          ) : (
-                            <input
-                              type="text"
-                              value={row.description ?? ''}
-                              onChange={(e) =>
-                                updateRow(name, row.id, 'description', e.target.value)
-                              }
-                              placeholder="Add a note…"
-                              className="w-full rounded-lg border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-400 focus:bg-white focus:outline-none transition-colors"
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="block text-center text-sm font-medium text-gray-700">
-                              {fmtShort(row.price)}
-                            </span>
-                          ) : (
-                            <NumericInput
-                              className={inputCls}
-                              value={row.price}
-                              onChange={(v) => updateRow(name, row.id, 'price', v ?? 0)}
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          {readOnly ? (
-                            <span className="block text-center text-sm font-medium text-gray-700">
-                              {row.quantity}
-                            </span>
-                          ) : (
-                            <NumericInput
-                              className={inputCls}
-                              value={row.quantity}
-                              onChange={(v) =>
-                                updateRow(name, row.id, 'quantity', Math.max(1, v ?? 1))
-                              }
-                            />
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-center font-semibold text-blue-600">
-                          {fmtShort(tp)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="flex items-center gap-1">
-                            {readOnly ? (
-                              <span className="block w-full text-center text-sm font-medium text-gray-700">
-                                {row.probability}%
-                              </span>
-                            ) : (
-                              <>
-                                <NumericInput
-                                  className={inputCls}
-                                  value={row.probability}
-                                  onChange={(v) =>
-                                    updateRow(
-                                      name,
-                                      row.id,
-                                      'probability',
-                                      Math.min(100, Math.max(0, v ?? 0)),
-                                    )
-                                  }
-                                />
-                                <span className="text-xs text-gray-400 shrink-0">%</span>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 text-center font-bold text-emerald-600">
-                          {fmtShort(wp)}
-                        </td>
-                        <td className="px-2 py-2 text-center whitespace-nowrap">
-                          {!readOnly && (
-                            <>
-                            <button
-                              onClick={() => duplicateRow(name, row.id)}
-                              title="Duplicate row — fastest way to add a similar line"
-                              className="rounded-lg p-1 text-gray-300 hover:bg-blue-50 hover:text-blue-500 transition-colors"
-                            >
-                              <svg
-                                className="h-3.5 w-3.5"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={2}
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-                                />
-                              </svg>
-                            </button>
-                            <button
-                              onClick={() => deleteRow(name, row.id)}
-                              title="Delete row"
-                              className="rounded-lg p-1 text-gray-300 hover:bg-red-50 hover:text-red-500 transition-colors"
-                            >
-                              <svg
-                                className="h-3.5 w-3.5"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={2}
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                />
-                              </svg>
-                            </button>
-                            </>
-                          )}
-                        </td>
-                      </tr>
-                    )
-                  })}
-
-                  {rows.length === 0 && (
-                    <tr>
-                      <td colSpan={11} className="px-4 py-5 text-center text-xs text-gray-400">
-                        No lines yet — click &quot;+ Add Line&quot; below.
-                      </td>
-                    </tr>
-                  )}
-
-                  {rows.length > 0 && (
-                    <tr className="border-t-2 border-gray-100 bg-slate-50 font-bold">
-                      <td
-                        className="px-4 py-2.5 text-xs uppercase tracking-wider text-gray-400"
-                        colSpan={7}
-                      >
-                        Total
-                      </td>
-                      <td className="px-3 py-2.5 text-center text-blue-600">
-                        {fmt(totalPrice)}
-                      </td>
-                      <td />
-                      <td className="px-3 py-2.5 text-center text-emerald-700">
-                        {fmt(annualTarget)}
-                      </td>
-                      <td />
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Add product row */}
-            {!readOnly && (
-              <div className="border-t border-gray-50 px-4 py-2">
-                <button
-                  onClick={() => addRow(name)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold text-orange-500 hover:bg-orange-50 transition-colors"
-                >
-                  + Add Line
-                </button>
-              </div>
-            )}
+            {/* Sales plan — company sheet layout */}
+            <TargetsPlanTable
+              name={name}
+              rows={rows}
+              products={products}
+              readOnly={readOnly}
+              onChange={(next) => handleManagerRows(name, next)}
+            />
 
             {/* Quarterly split */}
             <div className="border-t border-gray-100 overflow-x-auto">
@@ -1211,7 +900,7 @@ export default function TargetsTab({
                       {rowDriven && (
                         <span
                           className="text-[10px] font-semibold uppercase tracking-wider text-amber-500"
-                          title="Quarters are summed from the product lines' Quarter column"
+                          title="Quarters are summed from the units per quarter on each line"
                         >
                           From lines
                         </span>
@@ -1363,16 +1052,16 @@ export default function TargetsTab({
       {managers.length > 0 && (
         <div className="flex flex-wrap items-center gap-4 text-xs text-gray-400">
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-blue-300" /> Total Price — unit price ×
-            qty
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-300" /> Pipeline value — unit price ×
+            units
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Weighted Price — total
+            <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> Weighted value — pipeline
             × probability %
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-300" /> Quarters — auto ÷4 by
-            default; edit one to pin it and the rest auto-share the remainder
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-300" /> Quarterly split — from the
+            units per quarter on each line
           </span>
         </div>
       )}
@@ -1713,7 +1402,7 @@ function TargetsReport({
                         'Country',
                         'Customer',
                         'Product',
-                        'Quarter',
+                        'Units by Quarter',
                         'Note',
                         'Units',
                         'Unit Price ($)',
@@ -1746,7 +1435,7 @@ function TargetsReport({
                             {r.product || '—'}
                           </td>
                           <td className="px-2 py-1.5 text-sm text-amber-700">
-                            {r.quarter || '—'}
+                            {unitsLabel(r)}
                           </td>
                           <td className="max-w-[180px] truncate px-2 py-1.5 text-xs text-gray-500">
                             {r.description || ''}
