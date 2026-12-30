@@ -77,10 +77,9 @@ export default function TargetsPlanTable({
       return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
     })
   }, [rows, products])
-  const styleOf = (sys: string) => {
-    const i = products.indexOf(sys)
-    return SYSTEM_STYLES[(i < 0 ? systems.indexOf(sys) : i) % SYSTEM_STYLES.length]
-  }
+  // Colors follow the order of systems on this card, so each gets its own.
+  const styleOf = (sys: string) =>
+    SYSTEM_STYLES[Math.max(0, systems.indexOf(sys)) % SYSTEM_STYLES.length]
 
   const update = (id: string, patch: Partial<ProductTargetRow>) =>
     onChange(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
